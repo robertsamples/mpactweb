@@ -16,7 +16,7 @@ import { api } from '../api.js';
 import { selection, store } from '../state.js';
 import { flags, showFlagsToggle } from '../flags.js';
 import { analogueVectors } from '../analogues.js';
-import { clear, el, isAdditive, num, select, toast, debounce } from '../util.js';
+import { clear, el, helpTip, isAdditive, num, select, toast, debounce } from '../util.js';
 import { message, plotlyReady } from '../plots/base.js';
 import { fc3d, massdefect, mzrt, quality } from '../plots/scatter.js';
 import { volcano as drawVolcano, volcanoCounts } from '../plots/volcano.js';
@@ -69,12 +69,37 @@ function tableIds() {
   return filter && filter.active && filter.ids && filter.run === runId() ? filter.ids : null;
 }
 
+/** The volcano with Feature Info's dynamic FDR q-values in place of the
+ *  run's. Points with none (not among the tests) are dropped. */
+function dynamicQ(payload, filter) {
+  if (payload.plot !== 'volcano' || payload.pq_variable !== '-logq'
+      || !filter.q || !filter.fdr || !filter.fdr.dynamic) return payload;
+  let max = 0;
+  const series = payload.series.map((entry) => {
+    const y = entry.ids.map((id) => {
+      const q = filter.q.get(id);
+      if (q === null || q === undefined || !(q > 0)) return null;
+      const value = -Math.log10(q);
+      max = Math.max(max, value);
+      return value;
+    });
+    return { ...entry, y };
+  });
+  return {
+    ...payload, series, max_pq: max,
+    y_label: '-log10 dynamic q',
+  };
+}
+
 /** A payload with every per-feature series cut down to `ids`. Cached on the
  *  payload so a selection redraw reuses the same copy. */
 function restrictPayload(payload, ids) {
   if (!ids || !Array.isArray(payload.series)) return payload;
   if (payload._restricted && payload._restricted.ids === ids) return payload._restricted.payload;
-  const series = payload.series.map((entry) => {
+  // A new table load brings a new id set, so the cache also follows the
+  // dynamic q-values that come with it.
+  const source = dynamicQ(payload, store.get('plotFilter'));
+  const series = source.series.map((entry) => {
     if (!Array.isArray(entry.ids)) return entry;
     const keep = entry.ids.map((id) => ids.has(id));
     const out = { ...entry };
@@ -86,7 +111,7 @@ function restrictPayload(payload, ids) {
     out.count = out.ids.length;
     return out;
   });
-  const copy = { ...payload, series, _classified: undefined, _restricted: undefined };
+  const copy = { ...source, series, _classified: undefined, _restricted: undefined };
   payload._restricted = { ids, payload: copy };
   return copy;
 }
@@ -379,7 +404,7 @@ function tabbedView({ id, label, group, requires, tabs }) {
 // --------------------------------------------------------------------------
 
 function summaryPanel() {
-  const surface = el('div');
+  const surface = el('div', { class: 'summary-doc' });
   const node = el('div', { class: 'plot-panel scrolls' }, [surface]);
 
   let shownFor = null;      // the run whose summary is on screen
@@ -406,7 +431,7 @@ function summaryPanel() {
     clear(surface);
 
     const counts = payload.counts;
-    surface.append(el('div', { class: 'panel' }, [
+    surface.append(el('section', { class: 'section' }, [
       el('h3', { text: 'Dataset' }),
       el('div', { class: 'stat-row' }, [
         stat('Features', counts.features_total.toLocaleString()),
@@ -418,9 +443,9 @@ function summaryPanel() {
     ]));
 
     if (payload.scores) {
-      surface.append(el('div', { class: 'panel' }, [
+      surface.append(el('section', { class: 'section' }, [
         el('h3', {}, [el('span', { text: 'Data quality' }),
-                      el('span', { class: 'hint', text: 'from the CV rarefaction curve' })]),
+                      helpTip('From the CV rarefaction curve.')]),
         el('div', { class: 'stat-row' }, [
           stat('Reproducibility', `${payload.scores.reproducibility.toFixed(1)}%`),
           stat('Skewness', `${payload.scores.skewness.toFixed(1)}%`),
@@ -443,10 +468,10 @@ function summaryPanel() {
       ]));
     }
     table.append(body);
-    surface.append(el('div', { class: 'panel' }, [el('h3', { text: 'Filtering' }), table]));
+    surface.append(el('section', { class: 'section' }, [el('h3', { text: 'Filtering' }), table]));
 
     if (payload.feature_sets.length) {
-      surface.append(el('div', { class: 'panel' }, [
+      surface.append(el('section', { class: 'section' }, [
         el('h3', { text: 'Plot Feature Sets' }),
         el('div', { class: 'plot-legend' }, payload.feature_sets.map((set) =>
           el('div', { class: 'item' }, [
@@ -456,7 +481,7 @@ function summaryPanel() {
       ]));
     }
 
-    surface.append(el('div', { class: 'panel' }, [
+    surface.append(el('section', { class: 'section' }, [
       el('h3', { text: 'Analysis info' }),
       el('pre', { class: 'log', text: payload.analysisinfo || 'Not available.' }),
     ]));

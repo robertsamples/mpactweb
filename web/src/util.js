@@ -92,10 +92,20 @@ export function toast(message, kind = 'info', timeout = 5200) {
  *  otherwise fire a request per keystroke. */
 export function debounce(fn, wait = 250) {
   let timer = null;
-  return (...args) => {
+  let latest = [];
+  const call = (...args) => {
+    latest = args;
     clearTimeout(timer);
-    timer = setTimeout(() => fn(...args), wait);
+    timer = setTimeout(() => { timer = null; fn(...latest); }, wait);
   };
+  /** Run a waiting call now; nothing happens if none is waiting. */
+  call.flush = () => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+    fn(...latest);
+  };
+  return call;
 }
 
 /** Run `fn` at once when calls are sparse, and once after they stop when
@@ -143,17 +153,57 @@ export function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// One popup shared by every help mark, placed beside the mark on hover or
+// focus and kept inside the window.
+let tipPopup = null;
+
+function showTip(anchor, text) {
+  if (!tipPopup) {
+    tipPopup = el('div', { class: 'tip-popup', role: 'tooltip' });
+    document.body.append(tipPopup);
+  }
+  tipPopup.textContent = text;
+  tipPopup.style.display = 'block';
+  const mark = anchor.getBoundingClientRect();
+  const box = tipPopup.getBoundingClientRect();
+  const left = Math.max(8, Math.min(mark.left - 6, window.innerWidth - box.width - 8));
+  const below = mark.bottom + 6;
+  const top = below + box.height > window.innerHeight - 8 ? mark.top - box.height - 6 : below;
+  tipPopup.style.left = `${left}px`;
+  tipPopup.style.top = `${Math.max(8, top)}px`;
+}
+
+function hideTip() {
+  if (tipPopup) tipPopup.style.display = 'none';
+}
+
+/** A "?" mark that shows `text` on hover or keyboard focus. */
+export function helpTip(text) {
+  const node = el('span', { class: 'help-tip', text: '?', tabIndex: 0, 'aria-label': text });
+  node.addEventListener('mouseenter', () => showTip(node, text));
+  node.addEventListener('focus', () => showTip(node, text));
+  node.addEventListener('mouseleave', hideTip);
+  node.addEventListener('blur', hideTip);
+  // Inside a checkbox's label a click would toggle the box.
+  node.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); });
+  return node;
+}
+
+/** Label text with its help mark after the last word. A no-break space
+ *  joins the two, so a wrapped label carries the mark with its last word
+ *  instead of leaving it at the far edge. */
+const withTip = (label, hint) => (hint ? [label, '\u00a0', helpTip(hint)] : [label]);
+
 export function field(label, control, hint) {
   return el('div', { class: 'field' }, [
-    el('label', { text: label }),
+    el('label', {}, withTip(label, hint)),
     control,
-    hint ? el('div', { class: 'suffix', text: hint }) : null,
   ]);
 }
 
-export function checkbox(label, checked, onChange) {
+export function checkbox(label, checked, onChange, hint) {
   const input = el('input', { type: 'checkbox', checked, on: { change: (e) => onChange(e.target.checked) } });
-  return el('label', { class: 'check' }, [input, el('span', { text: label })]);
+  return el('label', { class: 'check' }, [input, el('span', {}, withTip(label, hint))]);
 }
 
 export function numberInput(value, onChange, attrs = {}) {

@@ -42,6 +42,7 @@ import { exportFeatures, exportSelected } from '../export.js';
 import { flagControls, flags, showFlagsToggle, toggleFlag } from '../flags.js';
 import { selection, store } from '../state.js';
 import { clear, debounce, el, num, settle, toast } from '../util.js';
+import { confirmDynamicFdr } from './fdrwarning.js';
 import { showSearchSettings } from './searchsettings.js';
 import { openSketcher } from './sketcher.js';
 import { taxonPicker } from './taxonpicker.js';
@@ -98,7 +99,7 @@ export function buildFeatureInfoView() {
   // include_filtered false == only features that survived filtering, which is
   // what the desktop's tree lists.
   const query = { sort: 'm/z', descending: false, filters: {}, include_filtered: false,
-                  ms2_only: false, hit_filter: emptyHitFilter() };
+                  ms2_only: false, hit_filter: emptyHitFilter(), dynamic_fdr: false };
   let table = null;             // last response (its flags and columns)
   let serverIds = [];           // every listed compound, in the server's order
   let ids = [];                 // the same, in the order shown (see `pin`)
@@ -412,13 +413,18 @@ export function buildFeatureInfoView() {
     }
     if (column.type === 'number') {
       const current = query.filters[column.key] || {};
+      // Applied after a pause in typing, so "0." on the way to "0.05" is not
+      // sent; Enter or leaving the box applies it at once.
       const box = (which) => el('input', {
         type: 'number', placeholder: which, step: 'any', value: current[which] ?? '',
-        on: { input: (event) => {
-          const value = event.target.value === '' ? null : parseFloat(event.target.value);
-          query.filters[column.key] = { ...query.filters[column.key], [which]: value };
-          reload();
-        } },
+        on: {
+          input: (event) => {
+            const value = event.target.value === '' ? null : parseFloat(event.target.value);
+            query.filters[column.key] = { ...query.filters[column.key], [which]: value };
+            reloadTyped();
+          },
+          change: () => reloadTyped.flush(),
+        },
       });
       return { node: el('div', { class: 'range-filter' }, [box('min'), box('max')]) };
     }
@@ -717,9 +723,14 @@ export function buildFeatureInfoView() {
     const previous = store.get('hitFilter');
     store.set({
       hitFilter: JSON.stringify(previous) === JSON.stringify(hitFilter) ? previous : hitFilter,
-      plotFilter: { ...store.get('plotFilter'), run: id, ids: new Set(ids) },
+      plotFilter: {
+        ...store.get('plotFilter'), run: id, ids: new Set(ids),
+        // Dynamic FDR's q-values, which the volcano draws in place of the run's.
+        q: table.fdr_q ? new Map(serverIds.map((compound, i) => [compound, table.fdr_q[i]])) : null,
+        fdr: table.fdr || null,
+      },
     });
-    const columns = table.columns.map((column) => column.key).join('\u0000');
+    const columns = table.columns.map((column) => `${column.key}:${column.label}`).join('\u0000');
     if (columns !== headerColumns) buildHeader();
     else refreshHeader();
     buildToolbar();
@@ -729,6 +740,7 @@ export function buildFeatureInfoView() {
   }
 
   const reload = debounce(() => load({ keepScroll: false }), 260);
+  const reloadTyped = debounce(() => load({ keepScroll: false }), 1500);
 
   function buildToolbar() {
     clear(toolbar);
@@ -739,7 +751,7 @@ export function buildFeatureInfoView() {
                                              { sort: query.sort, descending: query.descending }) },
     });
     toolbar.append(counts, el('button', {
-      class: 'btn small', type: 'button', text: 'Export CSV',
+      class: 'btn small', type: 'button', text: 'Export',
       title: 'Save every feature listed here, as filtered and sorted, with its best '
              + 'database matches',
       // The Sel and Flag filters are applied here, so with one on the
@@ -747,7 +759,7 @@ export function buildFeatureInfoView() {
       on: { click: (event) => exportFeatures(
         localActive() ? { ...requestOptions(), ids } : requestOptions(), event.currentTarget) },
     }), exportSelectedButton);
-    // Flag the selection: a colour, Flag, Unflag. Shown with a selection.
+    // Flag the selection: a colour and Flag/Unflag. Shown with a selection.
     flagBar = flagControls();
     toolbar.append(flagBar.node, el('span', { class: 'spacer' }));
     updateCounts();
@@ -761,7 +773,7 @@ export function buildFeatureInfoView() {
           load({ keepScroll: false });
         } },
       }),
-      el('span', { class: 'muted', text: 'Show filtered-out features' }),
+      el('span', { class: 'muted', text: 'Show filtered out' }),
     ]));
 
     // ("MS/MS required" lives in the filter panel, beside the MS/MS search.)
@@ -778,6 +790,26 @@ export function buildFeatureInfoView() {
         } },
       }),
       el('span', { class: 'muted', text: 'Plot table rows only' }),
+    ]));
+
+    // Only while the plots draw the table's rows, so the volcano and the
+    // table use the same q-values.
+    const fdr = (table && table.fdr) || {};
+    const fdrInput = el('input', {
+      type: 'checkbox', checked: Boolean(query.dynamic_fdr),
+      disabled: !(store.get('plotFilter').active && fdr.available),
+      on: { change: async (event) => {
+        const input = event.target;
+        if (input.checked && !(await confirmDynamicFdr())) {
+          input.checked = false;
+          return;
+        }
+        query.dynamic_fdr = input.checked;
+        load({ keepScroll: true });
+      } },
+    });
+    toolbar.append(el('label', { class: 'check' }, [
+      fdrInput, el('span', { class: 'muted', text: 'Dynamic FDR' }),
     ]));
 
     toolbar.append(showFlagsToggle());
@@ -1248,6 +1280,21 @@ export function buildFeatureInfoView() {
   // --- assembly ---------------------------------------------------------
 
   node.append(host);
+
+  // Dynamic FDR needs the plots to draw the table's rows: turned off with
+  // "Table rows only", from here or from a plot.
+  let plotsFollowTable = Boolean(store.get('plotFilter').active);
+  store.on('plotFilter', () => {
+    const active = Boolean(store.get('plotFilter').active);
+    if (active === plotsFollowTable) return;
+    plotsFollowTable = active;
+    if (!active && query.dynamic_fdr) {
+      query.dynamic_fdr = false;
+      if (table) load({ keepScroll: true });
+    } else if (table) {
+      buildToolbar();
+    }
+  });
 
   store.on(['selectedFeature', 'selectedFeatures'], () => {
     selectionVersion += 1;

@@ -9,12 +9,13 @@ the arrow keys move through it.
   <figcaption markdown="span">The Feature Info table. Numbers match the list below.</figcaption>
 </figure>
 
-1. **Export and flags.** **Export CSV** saves the table as currently filtered
+1. **Export and flags.** **Export** saves the table as currently filtered
    and sorted. **Export selected** saves only the selected features. Both
    include every per-feature column from the run plus each feature's best
    database and MS/MS library match. With features selected, pick a colour and
-   click **Flag** or **Unflag**.
-2. **Display.** **Show filtered-out features** adds the features removed by
+   click **Flag**. The button reads **Unflag** when every selected feature
+   already has a flag of that colour, and then takes their flags off.
+2. **Display.** **Show filtered out** adds the features removed by
    the filters, which are hidden by default. **Plot table rows only** limits
    every plot to the rows listed here. **Flags in plots** marks flagged
    features on the plots. The **▾** button hides or shows the filter rows.
@@ -34,6 +35,7 @@ the arrow keys move through it.
 | Max | Highest group-average abundance |
 | Sets | Biological groups the feature was detected in |
 | FC | Fold change, experimental over control |
+| p, q | t-test p-value, and its Benjamini-Hochberg q-value (blank for features not tested) |
 | MS1 hits | Number of database compounds within the ppm window |
 | MS2 hits | Number of library spectra matched (after an MS/MS search) |
 
@@ -45,6 +47,28 @@ The row under the headings filters each column: text for Compound, minimum and
 maximum for numbers, and a group list for Sets. The **Sel** box lists only the
 selected features. The **Flag** list can show only certain flag colours (tick)
 or hide them (cross). **Clear** resets every filter.
+
+## Dynamic FDR
+
+With **Plot table rows only** on, **Dynamic FDR** recalculates the q-values
+(Benjamini-Hochberg) over only the tested features the table's filters leave,
+instead of every feature the analysis tested. The q column becomes
+**Dyn. q** and the volcano plot draws the dynamic q-values.
+
+These filters are not applied to the tests, because they depend on the
+results: fold change, p and q, the **Sel** and **Flag** filters, and Sets
+clauses that name either of the two compared groups. They still filter the
+rows listed.
+
+!!! warning
+    Use dynamic FDR only to leave out features you had planned not to test
+    before seeing the results, such as media components in a culture
+    comparison, or features eluting before the solvent front or during
+    re-equilibration. Choosing filters after looking at the results increases
+    false positives (Type I errors) and amounts to p-hacking.
+
+Exports add a `q_dynamic` column named with the number of tests, for example
+`q_dynamic (4210 of 18013 tests)`, beside the run's own `-logq`.
 
 ## Database searches
 

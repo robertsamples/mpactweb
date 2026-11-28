@@ -25,6 +25,10 @@ negative-mode reference libraries.
   <figcaption markdown="span">Filtering Settings with the default values.</figcaption>
 </figure>
 
+The windows and tolerances of the mispicked-peak and in-source filters are
+under **Settings** in each section, collapsed by default. The **?** marks show
+a short description of a filter or setting.
+
 ## Mispicked peaks
 
 A mispicked peak is a feature that is really part of another, more abundant
@@ -86,11 +90,11 @@ The threshold below it decides when a feature counts as *present* in a group.
 It is used for blank filtering and also for every group comparison later on:
 the Plot Feature Sets, the UpSet plot and the "Detected in" lists.
 
-- **Relative Threshold** (default 0.01): a fraction of the feature's abundance
+- **Relative** (default 0.01): a fraction of the feature's abundance
   in its most abundant group. 0.01 to 0.1 is a reasonable range. A value of
   0.05 means a feature found in the blank at more than 5% of its highest group
   abundance is treated as a blank feature.
-- **Absolute Threshold**: a raw or normalized abundance value.
+- **Absolute**: a raw or normalized abundance value.
 
 ## CV (reproducibility) filtering
 

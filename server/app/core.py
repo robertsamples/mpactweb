@@ -79,9 +79,12 @@ finally:
 #   * FutureWarning: it writes "rt_mz" text ids into a column pandas typed as
 #     numbers. pandas 2.2 (pinned in requirements.txt, as upstream pins it)
 #     converts the column, as it always has; only a later pandas would refuse.
-# The code cannot be edited here (see the module docstring), so the two are
-# filtered, for that module and those messages only. Fix upstream, and drop
-# this, before moving to a pandas that turns the second into an error.
+# MSFaST.run_MSFaST raises the same DtypeWarning when it reads the filtered
+# table's three header rows (group, sample, injection) along with the numbers
+# to write the analysis info file.
+# The code cannot be edited here (see the module docstring), so these are
+# filtered, for those modules and messages only. Fix upstream, and drop
+# this, before moving to a pandas that turns the FutureWarning into an error.
 # Being here, the filters apply in the server and in every analysis process,
 # both of which import the core through this module.
 import warnings as _warnings
@@ -89,6 +92,7 @@ import warnings as _warnings
 import pandas as _pd
 
 _warnings.filterwarnings('ignore', category=_pd.errors.DtypeWarning, module='mzmineimport')
+_warnings.filterwarnings('ignore', category=_pd.errors.DtypeWarning, module='MSFaST')
 _warnings.filterwarnings('ignore', category=FutureWarning, module='mzmineimport',
                          message='Setting an item of incompatible dtype')
 

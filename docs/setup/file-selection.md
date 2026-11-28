@@ -32,7 +32,7 @@ The sample list and metadata slots also have **Edit** (change cells in place),
 
 ## Demo datasets
 
-The **Demo dataset** list loads a ready-made example. **What is in it?**
+The **Demo dataset** list loads a ready-made example. **Details**
 describes the selected dataset.
 
 - **PTY087I2** fills all four slots. It is used in the

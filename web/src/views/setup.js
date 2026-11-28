@@ -13,7 +13,8 @@ import { attachDino, dinoPressed } from './dino.js';
 import { api } from '../api.js';
 import { store } from '../state.js';
 import { collapsible } from '../components.js';
-import { $, bytes, checkbox, clear, debounce, el, field, numberInput, select, timeAgo, toast } from '../util.js';
+import { $, bytes, checkbox, clear, debounce, el, field, helpTip, numberInput, select, timeAgo,
+         toast } from '../util.js';
 
 const SLOTS = [
   { kind: 'peaktable', label: 'Peak Table',
@@ -254,7 +255,7 @@ const deriveGroups = debounce(async () => {
  * parameter, so this restores a whole analysis -- files, filters, statistics
  * groups and Plot Feature Sets -- in one step, and it can then be edited and
  * re-run like anything else rather than only replayed. */
-function sessionPanel() {
+function sessionControls() {
   const status = el('div', { class: 'session-status' });
 
   const input = el('input', {
@@ -270,6 +271,7 @@ function sessionPanel() {
 
   const button = el('button', {
     class: 'btn', text: 'Open session file...',
+    title: 'A saved MPACT session (.mpct), from this app or the desktop app',
     on: { click: () => input.click() },
   });
 
@@ -316,32 +318,23 @@ function sessionPanel() {
     }
   }
 
-  const panel = el('div', { class: 'panel' }, [
-    el('div', { class: 'btn-row', style: { gap: '12px', alignItems: 'baseline' } }, [
-      button,
-      el('span', { class: 'muted',
-                   text: 'Restores the files, filters and settings from a saved '
-                         + 'MPACT session (.mpct), from this app or the desktop one.' }),
-      input,
-    ]),
-    status,
-  ]);
-
-  // Dropping the file on the panel does the same, the way the slots below
+  // Dropping the file on the row does the same, the way the slots below
   // accept a dragged file.
-  panel.addEventListener('dragover', (event) => {
-    event.preventDefault();
-    panel.classList.add('dragover');
-  });
-  panel.addEventListener('dragleave', () => panel.classList.remove('dragover'));
-  panel.addEventListener('drop', (event) => {
-    event.preventDefault();
-    panel.classList.remove('dragover');
-    const file = event.dataTransfer.files[0];
-    if (file) openSession(file);
-  });
+  const dropOn = (target) => {
+    target.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      target.classList.add('dragover');
+    });
+    target.addEventListener('dragleave', () => target.classList.remove('dragover'));
+    target.addEventListener('drop', (event) => {
+      event.preventDefault();
+      target.classList.remove('dragover');
+      const file = event.dataTransfer.files[0];
+      if (file) openSession(file);
+    });
+  };
 
-  return panel;
+  return { controls: [button, input], status, dropOn };
 }
 
 /** Do the selected sample list and metadata say anything about this peak
@@ -365,10 +358,10 @@ async function tablesFit(inputs) {
  *  files, and the CHM350 class alignments with a peak table and spectra. */
 let demoChoice = null;
 
-function demoPanel() {
+function demoControls() {
   const info = store.get('demo');
   const datasets = ((info && info.datasets) || []).filter((d) => d.available);
-  if (!datasets.length) return null;
+  if (!datasets.length) return [];
   const inputs = store.get('inputs');
   const current = store.get('files').find((file) => file.id === inputs.peaktable);
   // The one picked here, else the one already in the peak-table slot.
@@ -436,23 +429,21 @@ function demoPanel() {
 
   // Collapsed by default: one line and a button is all most visitors need,
   // and the description shouldn't push the real file pickers down the page.
-  return el('div', { class: 'panel' }, [
-    el('div', { class: 'btn-row', style: { gap: '12px' } }, [
-      el('label', { class: 'check' }, [el('span', { class: 'muted', text: 'Demo dataset' }), picker]),
-      button,
-      collapsible({
-        title: 'What is in it?',
-        open: false,
-        body: el('div', {}, [
-          el('p', { class: 'muted', style: { maxWidth: '70ch', margin: '0' },
-                    text: chosen.summary || '' }),
-          chosen.preset ? null : el('p', { class: 'muted', style: { margin: '6px 0 0' },
-                    text: fullSet ? 'Fills all four slots; you can still change any of them.'
-                                  : 'Fills the peak table and fragment database slots.' }),
-        ]),
-      }),
-    ]),
-  ]);
+  return [
+    el('label', { class: 'check' }, [el('span', { class: 'muted', text: 'Demo dataset' }), picker]),
+    button,
+    collapsible({
+      title: 'Details',
+      open: false,
+      body: el('div', {}, [
+        el('p', { class: 'muted', style: { maxWidth: '70ch', margin: '0' },
+                  text: chosen.summary || '' }),
+        chosen.preset ? null : el('p', { class: 'muted', style: { margin: '6px 0 0' },
+                  text: fullSet ? 'Fills all four slots.'
+                                : 'Fills the peak table and fragment database slots.' }),
+      ]),
+    }),
+  ];
 }
 
 function filesView() {
@@ -461,32 +452,26 @@ function filesView() {
   refreshFiles = () => {
     clear(node);
     node.append(el('h2', { text: 'File Selection' }));
-    node.append(el('p', { class: 'lede' },
-      ['Upload a peak table, sample list and metadata file. Uploads stay in this '
-       + 'session\'s library, so you can re-select them for another analysis without '
-       + 'uploading again.']));
-
     node.append(el('div', { class: 'upload-status' }));
-    node.append(demoPanel());
-    node.append(sessionPanel());
 
-    const panel = el('div', { class: 'panel' }, [
-      el('h3', {}, [el('span', { text: 'Inputs' }),
-                    el('span', { class: 'hint', text: 'peak table, sample list and metadata are required' })]),
-    ]);
-    for (const slot of SLOTS) panel.append(buildSlot(slot));
-    node.append(panel);
+    const session = sessionControls();
+    const demo = demoControls();
+    const sources = el('div', { class: 'btn-row source-row' },
+                       [...demo, demo.length ? null : el('span', { class: 'spacer' }), ...session.controls]);
+    session.dropOn(sources);
+    node.append(sources, session.status);
+
+    const inputs = section([heading('Inputs')]);
+    for (const slot of SLOTS) inputs.append(buildSlot(slot));
+    node.append(inputs);
 
     const groups = store.get('groups');
     const groupError = store.get('groupError');
     const warnings = store.get('groupWarnings') || [];
-    const inputs = store.get('inputs');
-    const ready = inputs.peaktable && inputs.samplelist && inputs.metadata;
+    const chosen = store.get('inputs');
+    const ready = chosen.peaktable && chosen.samplelist && chosen.metadata;
 
-    const groupPanel = el('div', { class: 'panel' }, [
-      el('h3', {}, [el('span', { text: 'Biological groups' }),
-                    el('span', { class: 'hint', text: 'derived from your metadata' })]),
-    ]);
+    const groupPanel = section([heading('Biological groups')]);
     if (!ready) {
       groupPanel.append(el('p', { class: 'muted',
                                   text: 'Select all three required files to detect groups.' }));
@@ -523,12 +508,40 @@ const betaTag = () => el('span', { class: 'beta-tag', text: 'beta' });
 /** The switch at the top of a section that hands it to a beta filter. While
  *  it is on, the beta filter runs in place of the section's standard one;
  *  the standard settings stay in the form, so switching back restores them. */
-function betaSwitch(label, on, onChange, title) {
+function betaSwitch(label, on, onChange, hint) {
   const node = checkbox(label, on, onChange);
   node.classList.add('beta-switch');
-  node.title = title;
-  node.append(betaTag());
+  node.append(betaTag(), helpTip(hint));
   return node;
+}
+
+/** A section heading, with an optional beta tag and help mark. */
+function heading(text, { beta = false, hint = null } = {}) {
+  return el('h3', {}, [el('span', { text }), beta ? betaTag() : null, hint ? helpTip(hint) : null]);
+}
+
+/** A group of settings under a heading rule; not a box. */
+const section = (children, className = '') =>
+  el('section', { class: `section ${className}`.trim() }, children);
+
+/** Sections side by side, a rule between them, wrapping to further rows
+ *  when the window is too narrow for all of them. */
+const columns = (sections) =>
+  el('div', { class: 'settings-columns' }, [el('div', { class: 'settings-flow' }, sections)]);
+
+// Which "Settings" disclosures are open. The forms are rebuilt after most
+// changes, and a disclosure that snapped shut each time would be useless.
+const openDisclosures = new Set();
+
+/** Seldom-changed settings of a filter, collapsed until asked for. */
+function settingsDisclosure(key, children) {
+  return collapsible({
+    title: 'Settings',
+    open: openDisclosures.has(key),
+    className: 'settings-disclosure',
+    onToggle: (open) => { if (open) openDisclosures.add(key); else openDisclosures.delete(key); },
+    body: el('div', {}, children),
+  });
 }
 
 /** The ion forms the current mode offers, from the server's table. */
@@ -587,167 +600,161 @@ function ionModePanel() {
                   on: { change: () => setMode(mode) } }),
     el('span', { text: label }),
   ]);
-  const panel = el('div', { class: 'panel ion-mode' }, [
-    el('h3', {}, [el('span', { text: 'Ion mode' }),
-                  el('span', { class: 'hint',
-                               text: 'used by the adduct filter and the database search' })]),
-    el('div', { class: 'radio-row' }, [radio('pos', 'Positive'), radio('neg', 'Negative'), ]),
+  const health = store.get('health') || {};
+  const noNegLibrary = s.ionmode === 'neg' && !(health.msms_modes || []).includes('neg');
+  const node = el('div', { class: 'ion-mode' }, [
+    el('div', { class: 'ion-mode-row' }, [
+      el('span', { class: 'ion-mode-label', text: 'Ion mode' }),
+      radio('pos', 'Positive'),
+      el('span', { class: 'ion-mode-neg' }, [radio('neg', 'Negative'), betaTag()]),
+      noNegLibrary ? el('span', { class: 'muted', text: 'No negative-mode MS/MS library' }) : null,
+    ]),
   ]);
-  if (s.ionmode === 'neg') {
-    const health = store.get('health') || {};
-    const negLibrary = (health.msms_modes || []).includes('neg');
-    panel.append(el('p', { class: 'muted' }, [
-      betaTag(), negLibrary ? ' Negative mode' : ' Negative mode. No negative-mode MS/MS library.']));
-  }
   const detected = detectedIonMode();
   if (detected && detected.mode !== (s.ionmode || 'pos')) {
     const name = detected.mode === 'neg' ? 'negative' : 'positive';
-    panel.append(el('div', { class: 'notice warn' }, [
+    node.append(el('div', { class: 'notice warn' }, [
       el('span', { text: `${detected.file} looks like ${name}-mode data. ` }),
       el('button', { class: 'btn small', text: `Switch to ${name}`,
                      on: { click: () => setMode(detected.mode) } }),
     ]));
   }
-  return panel;
+  return node;
 }
 
 function mispickedPanel() {
   const s = settings();
   const rerender = () => refreshFiltering();
-  const panel = el('div', { class: 'panel' }, [
-    el('h3', { text: 'Mispicked peaks' }),
+  const children = [
+    heading('Mispicked peaks'),
     betaSwitch('Beta isotope filter', s.relfil_beta,
                (v) => { updateSetting({ relfil_beta: v }); rerender(); refreshRun(); },
-               'Run the beta isotope filter in place of the mispicked-peak correction'),
-  ]);
+               'Runs in place of the mispicked-peak correction. Removes isotope, ringing and '
+               + 'doubly charged peaks, only when they are weaker than the co-eluting peak '
+               + 'they belong to.'),
+  ];
   if (!s.relfil_beta) {
-    panel.append(
+    children.push(
       checkbox('Mispicked Peak Correction', s.relfil, (v) => { updateSetting({ relfil: v }); rerender(); }),
       checkbox('Merge Peaks', s.merge, (v) => updateSetting({ merge: v })),
-      field('Ringing Mass Window', numberInput(s.ringingwin, (v) => updateSetting({ ringingwin: v }),
-                                               { disabled: !s.relfil })),
-      field('Isotope Mass Window', numberInput(s.isopeakwin, (v) => updateSetting({ isopeakwin: v }),
-                                               { disabled: !s.relfil }),
-            'also used as the dimer window'),
-      field('tR Window', numberInput(s.RTwin, (v) => updateSetting({ RTwin: v }),
-                                     { disabled: !s.relfil })),
-      field('Max Isotopic Mass Shift',
-            select([0, 1, 2, 3, 4, 5], s.maxisowin, (v) => updateSetting({ maxisowin: Number(v) }),
-                   { disabled: !s.relfil })));
-    return panel;
+      settingsDisclosure('mispicked', [
+        field('Ringing Mass Window', numberInput(s.ringingwin, (v) => updateSetting({ ringingwin: v }),
+                                                 { disabled: !s.relfil })),
+        field('Isotope Mass Window', numberInput(s.isopeakwin, (v) => updateSetting({ isopeakwin: v }),
+                                                 { disabled: !s.relfil }),
+              'Also used as the dimer window.'),
+        field('tR Window', numberInput(s.RTwin, (v) => updateSetting({ RTwin: v }),
+                                       { disabled: !s.relfil })),
+        field('Max Isotopic Mass Shift',
+              select([0, 1, 2, 3, 4, 5], s.maxisowin, (v) => updateSetting({ maxisowin: Number(v) }),
+                     { disabled: !s.relfil, class: 'short' })),
+      ]));
+    return section(children);
   }
-  panel.append(
-    el('p', { class: 'muted',
-              text: 'Runs in place of the mispicked-peak correction. Removes isotope, ringing and '
-                    + 'doubly charged peaks, and only when they are weaker than the co-eluting '
-                    + 'peak they belong to.' }),
+  children.push(
     checkbox('Merge Peaks', s.merge, (v) => updateSetting({ merge: v })),
-    field('tR Window', numberInput(s.RTwin, (v) => updateSetting({ RTwin: v })),
-          'min; shared with the standard correction'),
-    field('Isotope Mass Tolerance', numberInput(s.iso_ppm, (v) => updateSetting({ iso_ppm: v }), { min: 0 }),
-          'ppm, around each multiple of the 13C spacing (1.00335)'),
-    field('Isotope Peaks per Feature',
-          select([1, 2, 3, 4, 5], s.iso_max_n, (v) => updateSetting({ iso_max_n: Number(v) }))),
-    field('Ringing Window', numberInput(s.ring_ppm, (v) => updateSetting({ ring_ppm: v }), { min: 0 }),
-          'ppm above the parent peak'),
-    field('Ringing Intensity Limit',
-          numberInput(s.ring_ratio_max, (v) => updateSetting({ ring_ratio_max: v }), { min: 0, max: 1 }),
-          'fraction of the parent peak; a ringing peak is weaker than this'),
-    collapsible({
-      title: 'More',
-      open: false,
-      body: el('div', {}, [
-        field('Isotope Intensity Limit',
-              numberInput(s.iso_ratio_max, (v) => updateSetting({ iso_ratio_max: v }), { min: 0, max: 1 }),
-              'fraction of the parent peak; an isotope peak is no stronger than this'),
-        field('Doubly Charged Tolerance',
-              numberInput(s.dimer_tol, (v) => updateSetting({ dimer_tol: v }), { min: 0 }),
-              'Da, around a half-integer mass difference'),
-        field('Correlation Threshold',
-              numberInput(s.corr_cut, (v) => updateSetting({ corr_cut: v }), { min: 0, max: 1 }),
-              'Pearson r across samples; shared with the beta adduct filter'),
-        field('Correlation p Value',
-              numberInput(s.corr_p, (v) => updateSetting({ corr_p: v }), { min: 0, max: 1 }),
-              'the correlation must be significant below this'),
-      ]),
-    }));
-  return panel;
+    settingsDisclosure('isotope', [
+      field('tR Window (min)', numberInput(s.RTwin, (v) => updateSetting({ RTwin: v })),
+            'Shared with the standard correction.'),
+      field('Isotope Mass Tolerance (ppm)',
+            numberInput(s.iso_ppm, (v) => updateSetting({ iso_ppm: v }), { min: 0 }),
+            'Around each multiple of the 13C spacing (1.00335).'),
+      field('Isotope Peaks per Feature',
+            select([1, 2, 3, 4, 5], s.iso_max_n, (v) => updateSetting({ iso_max_n: Number(v) }),
+                   { class: 'short' })),
+      field('Isotope Intensity Limit',
+            numberInput(s.iso_ratio_max, (v) => updateSetting({ iso_ratio_max: v }), { min: 0, max: 1 }),
+            'Fraction of the parent peak; an isotope peak is no stronger than this.'),
+      field('Ringing Window (ppm)', numberInput(s.ring_ppm, (v) => updateSetting({ ring_ppm: v }), { min: 0 }),
+            'Above the parent peak.'),
+      field('Ringing Intensity Limit',
+            numberInput(s.ring_ratio_max, (v) => updateSetting({ ring_ratio_max: v }), { min: 0, max: 1 }),
+            'Fraction of the parent peak; a ringing peak is weaker than this.'),
+      field('Doubly Charged Tolerance (Da)',
+            numberInput(s.dimer_tol, (v) => updateSetting({ dimer_tol: v }), { min: 0 }),
+            'Around a half-integer mass difference.'),
+      field('Correlation Threshold (Pearson r)',
+            numberInput(s.corr_cut, (v) => updateSetting({ corr_cut: v }), { min: 0, max: 1 }),
+            'Across samples. Shared with the beta adduct filter.'),
+      field('Correlation p Value',
+            numberInput(s.corr_p, (v) => updateSetting({ corr_p: v }), { min: 0, max: 1 }),
+            'The correlation must be significant below this.'),
+    ]));
+  return section(children);
 }
 
 function insourcePanel() {
   const s = settings();
   const rerender = () => refreshFiltering();
-  const panel = el('div', { class: 'panel' }, [
-    el('h3', { text: 'In-source fragments & adducts' }),
+  const children = [
+    heading('In-source fragments & adducts'),
     betaSwitch('Beta adduct filter', s.adductgrp,
                (v) => { updateSetting({ adductgrp: v }); rerender(); refreshRun(); },
-               'Run the beta adduct filter in place of in-source fragment deconvolution'),
-  ]);
+               'Runs in place of in-source deconvolution. Co-eluting features whose m/z differ by '
+               + 'one of the ticked ion forms, and whose abundances rise and fall together across '
+               + 'samples, are grouped as one molecule; the most abundant is kept.'),
+  ];
   if (!s.adductgrp) {
-    panel.append(
-      checkbox('Insource Ion Filter', s.decon, (v) => { updateSetting({ decon: v }); rerender(); }),
-      field('Correlation threshold',
-            numberInput(s.deconthresh, (v) => updateSetting({ deconthresh: v }),
-                        { disabled: !s.decon, min: 0, max: 1 }),
-            'a high threshold avoids filtering genuinely co-regulated analytes'),
-      el('p', { class: 'muted',
-                text: 'Within a highly correlated cluster of co-eluting features, the '
-                      + 'highest-mass feature is taken as the parent ion and the rest are '
-                      + 'filtered as likely in-source fragments.' }));
-    return panel;
+    children.push(
+      checkbox('Insource Ion Filter', s.decon, (v) => { updateSetting({ decon: v }); rerender(); },
+               'Within a highly correlated cluster of co-eluting features, the highest-mass '
+               + 'feature is taken as the parent ion and the rest are filtered as likely '
+               + 'in-source fragments.'),
+      settingsDisclosure('insource', [
+        field('Correlation Threshold',
+              numberInput(s.deconthresh, (v) => updateSetting({ deconthresh: v }),
+                          { disabled: !s.decon, min: 0, max: 1 }),
+              'A high threshold avoids filtering genuinely co-regulated analytes.'),
+      ]));
+    return section(children);
   }
   const mode = modeForms();
-  panel.append(
-    el('p', { class: 'muted',
-              text: 'Runs in place of in-source deconvolution. Co-eluting features whose m/z '
-                    + 'differ by one of the ion forms ticked below, and whose abundances rise and '
-                    + 'fall together across samples, are grouped as one molecule; the most '
-                    + 'abundant is kept.' }),
+  children.push(settingsDisclosure('adducts', [
     el('div', { class: 'field' }, [
       el('label', { text: `Adducts (Δm/z from ${mode.base || 'the base ion'})` }),
       ionFormList('adducts', { withBase: false, onChange: refreshRun }),
     ]),
-    field('m/z Tolerance', numberInput(s.adduct_ppm, (v) => updateSetting({ adduct_ppm: v }), { min: 0 }),
-          'ppm'),
-    field('tR Window', numberInput(s.adduct_rt_win, (v) => updateSetting({ adduct_rt_win: v }), { min: 0 }),
-          'min'),
-    field('Correlation Threshold',
-          numberInput(s.corr_cut, (v) => updateSetting({ corr_cut: v }), { min: 0, max: 1 }),
-          'Pearson r'));
-  return panel;
+    field('m/z Tolerance (ppm)',
+          numberInput(s.adduct_ppm, (v) => updateSetting({ adduct_ppm: v }), { min: 0 })),
+    field('tR Window (min)',
+          numberInput(s.adduct_rt_win, (v) => updateSetting({ adduct_rt_win: v }), { min: 0 })),
+    field('Correlation Threshold (Pearson r)',
+          numberInput(s.corr_cut, (v) => updateSetting({ corr_cut: v }), { min: 0, max: 1 })),
+  ]));
+  return section(children);
 }
 
 function massDefectPanel() {
   const s = settings();
-  return el('div', { class: 'panel' }, [
-    el('h3', { text: 'Mass defect filtering' }),
-    el('div', { class: 'beta-line' }, [betaTag()]),
+  const halogen = checkbox('Allow halogenated compounds', s.md_halogen,
+                           (v) => updateSetting({ md_halogen: v }),
+                           'Widens the allowed band for compounds carrying several Cl or Br.');
+  halogen.querySelector('input').disabled = !s.mdfil;
+  halogen.classList.toggle('disabled', !s.mdfil);
+  return section([
+    heading('Mass defect filtering', { beta: true }),
     checkbox('Mass Defect Filter', s.mdfil,
-             (v) => { updateSetting({ mdfil: v }); refreshFiltering(); refreshRun(); }),
-    (() => {
-      const node = checkbox('Allow halogenated compounds', s.md_halogen,
-                            (v) => updateSetting({ md_halogen: v }));
-      node.querySelector('input').disabled = !s.mdfil;
-      node.classList.toggle('disabled', !s.mdfil);
-      node.title = 'Widens the allowed band for compounds carrying several Cl or Br';
-      return node;
-    })(),
-    el('p', { class: 'muted',
-              text: 'Removes features whose m/z cannot belong to a singly charged CHNOPS '
-                    + 'molecule: mostly multiply charged ions, salt clusters and noise. It runs '
-                    + 'first, and can only rule features out below about m/z 690.' }),
+             (v) => { updateSetting({ mdfil: v }); refreshFiltering(); refreshRun(); },
+             'Removes features whose m/z cannot belong to a singly charged CHNOPS molecule: '
+             + 'mostly multiply charged ions, salt clusters and noise. It runs first, and can '
+             + 'only rule features out below about m/z 690.'),
+    halogen,
   ]);
 }
 
 function cvPanel() {
   const s = settings();
   const rerender = () => refreshFiltering();
-  const panel = el('div', { class: 'panel' }, [
-    el('h3', { text: 'CV (reproducibility) filtering' }),
+  const children = [
+    heading('CV (reproducibility) filtering'),
     betaSwitch('Beta CV filter', s.cvgate,
                (v) => { updateSetting({ cvgate: v }); rerender(); refreshRun(); },
-               'Leave samples where a feature is near noise level out of its CV'),
-    checkbox('CV Filter', s.CVfil, (v) => { updateSetting({ CVfil: v }); rerender(); }),
+               'Leaves samples where a feature is near noise level out of its CV. A compound '
+               + 'found in a few samples is often also picked up at noise level in others, and '
+               + 'those noisy CVs would decide its median.'),
+    checkbox('CV Filter', s.CVfil, (v) => { updateSetting({ CVfil: v }); rerender(); },
+             'Median CV is recommended: it is less sensitive to a few very nonreproducible '
+             + 'replicates.'),
     el('div', { class: 'radio-row' }, [
       el('label', {}, [
         el('input', { type: 'radio', name: 'cvparam', checked: s.cvparam === 'median CV',
@@ -764,48 +771,38 @@ function cvPanel() {
     ]),
     field('CV Threshold', numberInput(s.cvthresh, (v) => updateSetting({ cvthresh: v }),
                                       { disabled: !s.CVfil }),
-          'published thresholds are 0.2 to 0.3; up to 0.5 for exploratory work'),
-  ]);
+          'Published thresholds are 0.2 to 0.3; up to 0.5 for exploratory work.'),
+  ];
   if (s.cvgate) {
-    panel.append(
+    children.push(
       field('Sample Cutoff',
             numberInput(s.cvgate_frac, (v) => updateSetting({ cvgate_frac: v }),
                         { disabled: !s.CVfil, min: 0, max: 1 }),
-            "fraction of the feature's highest sample mean; samples below it are left out of its CV"),
-      el('p', { class: 'muted',
-                text: 'A compound found in a few samples is often also picked up at noise level in '
-                      + 'others, and those noisy CVs would decide its median. 0.01 to 0.03 worked '
-                      + 'best in testing.' }));
-  } else {
-    panel.append(el('p', { class: 'muted',
-                           text: 'Median CV is recommended: it is less sensitive to a few very '
-                                 + 'nonreproducible replicates.' }));
+            "Fraction of the feature's highest sample mean; samples below it are left out of "
+            + 'its CV. 0.01 to 0.03 worked best in testing.'));
   }
-  return panel;
+  return section(children);
 }
+
+const NORMALIZATION_NOTES = [
+  'Probabilistic quotient: each sample is scaled by the median ratio of its features to the '
+  + 'median sample. Recommended: a few compounds that differ a lot between samples do not move it.',
+  'Total signal: each sample is scaled so its total signal matches the median sample. Simple, but '
+  + 'compounds that differ a lot between samples read as dilution.',
+  'Factors come from the features that pass every filter and apply to all injections of a sample, '
+  + 'so technical CVs are unchanged. The factors and the unnormalized filtered table are among the '
+  + 'downloads.',
+].join('\n\n');
 
 function normalizationPanel() {
   const s = settings();
   const method = s.samplenorm || 'none';
-  const notes = {
-    none: 'Abundances are used as measured.',
-    pqn: 'Each sample is scaled by the median ratio of its features to the median sample '
-         + '(probabilistic quotient normalization). Recommended: a few compounds that differ a '
-         + 'lot between samples do not move it.',
-    sum: 'Each sample is scaled so its total signal matches the median sample. Simple, but '
-         + 'compounds that differ a lot between samples read as dilution.',
-  };
-  return el('div', { class: 'panel' }, [
-    el('h3', { text: 'Sample normalization' }),
-    el('div', { class: 'beta-line' }, [betaTag()]),
+  return section([
+    heading('Sample normalization', { beta: true }),
     field('Method',
           select([['none', 'None'], ['pqn', 'Probabilistic quotient'], ['sum', 'Total signal']],
-                 method, (v) => { updateSetting({ samplenorm: v }); refreshAnalysis(); refreshRun(); })),
-    el('p', { class: 'muted', text: notes[method] }),
-    method === 'none' ? null : el('p', { class: 'muted',
-      text: 'Factors come from the features that pass every filter and apply to all injections '
-            + 'of a sample, so technical CVs are unchanged. The factors and the unnormalized '
-            + 'filtered table are among the downloads.' }),
+                 method, (v) => { updateSetting({ samplenorm: v }); refreshAnalysis(); refreshRun(); }),
+          NORMALIZATION_NOTES),
     method === 'none' ? null : normalizationSkip(),
   ]);
 }
@@ -834,70 +831,57 @@ function normalizationSkip() {
   return field('Leave Out',
     groups.length
       ? el('div', { class: 'ion-forms' }, rows)
-      : el('p', { class: 'muted', text: 'Select a sample list and metadata to list the groups.' }),
-    'groups that are not diluted versions of the samples, such as media blanks: '
-    + 'not scaled, and not used to work out the other factors');
+      : el('p', { class: 'muted', text: 'No groups yet.' }),
+    'Groups that are not diluted versions of the samples, such as media blanks: '
+    + 'not scaled, and not used to work out the other factors.');
+}
+
+function blankPanel() {
+  const s = settings();
+  const groups = store.get('groups');
+  return section([
+    heading('Blank filtering & group parsing'),
+    checkbox('Solvent Blank Filtering', s.blnkfltr,
+             (v) => { updateSetting({ blnkfltr: v }); refreshFiltering(); }),
+    field('Blank Code',
+          groups.length
+            ? select([['', 'Select a group...'], ...groups], s.blnkgrp,
+                     (v) => updateSetting({ blnkgrp: v }), { disabled: !s.blnkfltr })
+            : el('input', { type: 'text', value: s.blnkgrp || '', disabled: !s.blnkfltr,
+                            placeholder: 'select input files to list groups',
+                            on: { change: (e) => updateSetting({ blnkgrp: e.target.value }) } })),
+    el('div', { class: 'radio-row' }, [
+      el('label', {}, [
+        el('input', { type: 'radio', name: 'blankparam', checked: s.blankfilparam === 'relative',
+                      on: { change: () => { updateSetting({ blankfilparam: 'relative', blankfilthresh: 0.01 }); refreshFiltering(); } } }),
+        el('span', { text: 'Relative' }),
+      ]),
+      el('label', {}, [
+        el('input', { type: 'radio', name: 'blankparam', checked: s.blankfilparam === 'absolute',
+                      on: { change: () => { updateSetting({ blankfilparam: 'absolute', blankfilthresh: 100 }); refreshFiltering(); } } }),
+        el('span', { text: 'Absolute' }),
+      ]),
+    ]),
+    field(s.blankfilparam === 'relative' ? 'Relative threshold' : 'Absolute threshold',
+          numberInput(s.blankfilthresh, (v) => updateSetting({ blankfilthresh: v })),
+          s.blankfilparam === 'relative'
+            ? "Fraction of the feature's abundance in its most abundant group. "
+              + '0.01 to 0.1 is a good threshold for presence/absence determination across groups.'
+            : 'Raw or normalised abundance value.'),
+  ]);
 }
 
 function filteringView() {
   const node = el('div');
 
   refreshFiltering = () => {
-    const s = settings();
-    const groups = store.get('groups');
     clear(node);
     node.append(el('h2', { text: 'Filtering Settings' }));
-    node.append(el('p', { class: 'lede' },
-      ['Mispicked peaks, solvent-blank features, nonreproducible features and '
-       + 'in-source fragments.']));
-
     node.append(ionModePanel());
 
-    node.append(el('div', { class: 'grid cols-2' }, [
-      // --- mispicked peaks -------------------------------------------
-      mispickedPanel(),
-
-      // --- blank filtering / group parsing ---------------------------
-      el('div', { class: 'panel' }, [
-        el('h3', { text: 'Blank filtering & group parsing' }),
-        checkbox('Solvent Blank Filtering', s.blnkfltr,
-                 (v) => { updateSetting({ blnkfltr: v }); refreshFiltering(); }),
-        field('Blank Code',
-              groups.length
-                ? select([['', 'Select a group...'], ...groups], s.blnkgrp,
-                         (v) => updateSetting({ blnkgrp: v }), { disabled: !s.blnkfltr })
-                : el('input', { type: 'text', value: s.blnkgrp || '', disabled: !s.blnkfltr,
-                                placeholder: 'select input files to list groups',
-                                on: { change: (e) => updateSetting({ blnkgrp: e.target.value }) } })),
-        el('div', { class: 'radio-row' }, [
-          el('label', {}, [
-            el('input', { type: 'radio', name: 'blankparam', checked: s.blankfilparam === 'relative',
-                          on: { change: () => { updateSetting({ blankfilparam: 'relative', blankfilthresh: 0.01 }); refreshFiltering(); } } }),
-            el('span', { text: 'Relative Threshold' }),
-          ]),
-          el('label', {}, [
-            el('input', { type: 'radio', name: 'blankparam', checked: s.blankfilparam === 'absolute',
-                          on: { change: () => { updateSetting({ blankfilparam: 'absolute', blankfilthresh: 100 }); refreshFiltering(); } } }),
-            el('span', { text: 'Absolute Threshold' }),
-          ]),
-        ]),
-        field(s.blankfilparam === 'relative' ? 'Relative threshold' : 'Absolute threshold',
-              numberInput(s.blankfilthresh, (v) => updateSetting({ blankfilthresh: v })),
-              s.blankfilparam === 'relative'
-                ? "fraction of the feature's abundance in its most abundant group. "
-                  + '0.01 to 0.1 is a good threshold for presence/absence determination across groups'
-                : 'raw or normalised abundance value'),
-      ]),
-
-      // --- CV filtering ----------------------------------------------
-      cvPanel(),
-
-      // --- in-source deconvolution / adducts --------------------------
-      insourcePanel(),
-
-      // --- mass defect ------------------------------------------------
-      massDefectPanel(),
-    ]));
+    // In pipeline order, as many to a row as fit.
+    node.append(columns([massDefectPanel(), mispickedPanel(), blankPanel(), cvPanel(),
+                         insourcePanel()]));
   };
 
   refreshFiltering();
@@ -1014,8 +998,8 @@ function groupsetEditor() {
     for (const [group, row] of rows) row.classList.toggle('selected', pickedGroups.has(group));
     for (const button of moveButtons) button.disabled = !pickedGroups.size;
     pickedNote.textContent = pickedGroups.size
-      ? `${pickedGroups.size} selected — move to:`
-      : 'Click groups to select them (Shift or Ctrl for several), then drag or move to:';
+      ? `${pickedGroups.size} selected, move to:`
+      : 'Move to:';
   };
   const pick = (group, key, event) => {
     const list = current[key];
@@ -1129,19 +1113,14 @@ function analysisView() {
     const groups = store.get('groups');
     clear(node);
     node.append(el('h2', { text: 'Analysis Settings' }));
-    node.append(el('p', { class: 'lede' },
-      ['Which two groups the statistics compare, the colour-coded Plot Feature Sets '
-       + 'used across every plot, and the database search.']));
 
-    node.append(el('div', { class: 'grid cols-2' }, [
-      el('div', { class: 'panel' }, [
-        // Fold change, the t test and FDR correction have no toggles: they are
-        // hidden on the desktop too and always run, so the only choice here is
-        // which two groups to compare.
-        el('h3', {}, [el('span', { text: 'Statistics' }),
-                      el('span', { class: 'hint',
-                                   text: 'fold change, t test and FDR correction always run' })]),
-        el('div', { class: 'grid cols-2' }, [
+    node.append(columns([
+      // Fold change, the t test and FDR correction have no toggles: they are
+      // hidden on the desktop too and always run, so the only choice here is
+      // which two groups to compare.
+      section([
+        heading('Statistics'),
+        el('div', { class: 'field-row' }, [
           field('Experimental Group',
                 select([['', 'Select...'], ...groups], s.expgrp,
                        (v) => updateSetting({ expgrp: v }),
@@ -1151,19 +1130,17 @@ function analysisView() {
                        (v) => updateSetting({ ctrgrp: v }),
                        { disabled: !groups.length })),
         ]),
-        el('p', { class: 'muted',
-                  text: 'The volcano plot compares these two groups.' }),
+        el('p', { class: 'muted', text: 'Groups used for fold change, t test and FDR correction.' }),
       ]),
       normalizationPanel(),
     ]));
 
-    node.append(el('div', { class: 'panel' }, [
-      el('h3', {}, [el('span', { text: 'Plot Feature Sets' }),
-                    el('span', { class: 'hint',
-                                 text: 'colour features by which biological groups they were detected in' })]),
+    node.append(section([
+      heading('Plot Feature Sets',
+              { hint: 'Colour features by which biological groups they were detected in.' }),
       groups.length
         ? groupsetEditor()
-        : el('p', { class: 'muted', text: 'Select your input files first. Feature sets are built from your biological groups.' }),
+        : el('p', { class: 'muted', text: 'Select input files to list the groups.' }),
     ]));
   };
 
@@ -1220,11 +1197,10 @@ function runView() {
     clear(node);
     node.append(el('h2', { text: 'Run Analysis' }));
 
-    const summaryPanel = el('div', { class: 'panel' }, [el('h3', { text: 'Ready to run' })]);
+    const summaryPanel = el('div', { class: 'run-summary' });
     if (problems.length) {
-      for (const problem of problems) {
-        summaryPanel.append(el('div', { class: 'notice error', text: problem }));
-      }
+      summaryPanel.append(el('div', { class: 'notice error' },
+        problems.map((problem) => el('div', { text: problem }))));
     } else {
       const s = settings();
       const active = [
@@ -1237,25 +1213,20 @@ function runView() {
           modeForms().forms.some((form) => form.label === label)).length} ion forms)`
           : s.decon && `in-source deconvolution (r ≥ ${s.deconthresh})`,
       ].filter(Boolean);
-      summaryPanel.append(el('div', { class: 'notice ok' },
-        [`Filters: ${active.length ? active.join(', ') : 'none'}`]));
-      if (s.ionmode === 'neg') {
-        summaryPanel.append(el('div', { class: 'notice info' }, ['Ion mode: negative (beta)']));
-      }
-      if (s.samplenorm && s.samplenorm !== 'none') {
-        const skipped = (s.samplenorm_skip || []).filter((g) => store.get('groups').includes(g));
-        summaryPanel.append(el('div', { class: 'notice info' }, [
-          `Sample normalization (beta): ${s.samplenorm === 'pqn' ? 'probabilistic quotient' : 'total signal'}`
-          + (skipped.length ? `, leaving out ${skipped.join(', ')}` : '')]));
-      }
-      if (s.Ttest || s.FC) {
-        summaryPanel.append(el('div', { class: 'notice info' },
-          [`Statistics: ${s.expgrp} vs ${s.ctrgrp}${s.FDR ? ' with FDR correction' : ''}`]));
-      }
-      summaryPanel.append(el('p', { class: 'muted' },
-        [`${store.get('groupsets').length || 'the default'} plot feature set`
-         + `${store.get('groupsets').length === 1 ? '' : 's'} · `
-         + `${store.get('groups').length} biological groups`]));
+      const groupsets = store.get('groupsets').length;
+      const skipped = (s.samplenorm_skip || []).filter((g) => store.get('groups').includes(g));
+      const rows = [
+        ['Filters', active.length ? active.join(', ') : 'none'],
+        ['Ion mode', s.ionmode === 'neg' ? 'negative (beta)' : 'positive'],
+        s.samplenorm && s.samplenorm !== 'none'
+          && ['Normalization', `${s.samplenorm === 'pqn' ? 'probabilistic quotient' : 'total signal'} (beta)`
+                               + (skipped.length ? `, leaving out ${skipped.join(', ')}` : '')],
+        (s.Ttest || s.FC) && ['Statistics', `${s.expgrp} vs ${s.ctrgrp}${s.FDR ? ' with FDR correction' : ''}`],
+        ['Plot feature sets', groupsets ? String(groupsets) : 'default'],
+        ['Biological groups', String(store.get('groups').length)],
+      ].filter(Boolean);
+      summaryPanel.append(el('dl', { class: 'kv run-kv' },
+        rows.flatMap(([key, value]) => [el('dt', { text: key }), el('dd', { text: value })])));
     }
 
     const running = run && (run.state === 'running' || run.state === 'queued');
@@ -1296,10 +1267,10 @@ function runView() {
     node.append(summaryPanel);
 
     // The terminal stays up with no run too: the dinosaur idles in it.
-    const statusPanel = el('div', { class: 'panel progress-panel' }, [
+    const statusPanel = section([
       el('h3', {}, [el('span', { text: 'Progress' }),
                     el('span', { class: 'hint', text: run ? run.stage || run.state : 'idle' })]),
-    ]);
+    ], 'progress-panel');
     if (running) statusPanel.append(el('div', { class: 'progress' }, [el('div')]));
     if (run && run.error) statusPanel.append(el('div', { class: 'notice error', text: run.error }));
     for (const warning of (run && run.warnings) || []) {

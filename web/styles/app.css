@@ -20,7 +20,12 @@
   --warn: #d8a13a;
   --ok: #4caf80;
   --plot-bg: #e1e1e1;
+  /* Three corner radii, by kind of element: controls (buttons, inputs,
+     chips, menu items), boxes (dialogs, popup menus, notices, plot and log
+     frames) and pills (status chips, tags, switches). */
   --radius: 3px;
+  --radius-box: 6px;
+  --radius-pill: 999px;
   --sidebar-width: 208px;
   --font: "Segoe UI", system-ui, -apple-system, sans-serif;
   /* The desktop sets Bahnschrift SemiBold on its headings, tab buttons and
@@ -43,7 +48,7 @@
 ::-webkit-scrollbar-track { background: #1c1c1c; }
 ::-webkit-scrollbar-corner { background: #1c1c1c; }
 ::-webkit-scrollbar-thumb {
-  background: #4b4b4b; border-radius: 6px; border: 2px solid #1c1c1c;
+  background: #4b4b4b; border-radius: var(--radius-pill); border: 2px solid #1c1c1c;
 }
 ::-webkit-scrollbar-thumb:hover { background: #5f5f5f; }
 
@@ -94,7 +99,7 @@ input[type="color"] {
 .titlebar .spacer { flex: 1; }
 .titlebar .run-chip {
   display: flex; align-items: center; gap: 8px;
-  padding: 3px 10px; border-radius: 12px;
+  padding: 3px 10px; border-radius: var(--radius-pill);
   background: var(--panel-2); border: 1px solid var(--border);
   color: var(--muted); font-size: 12px;
 }
@@ -147,7 +152,7 @@ input[type="color"] {
 .sidebar button:disabled { color: #5e5e5e; cursor: not-allowed; }
 .sidebar button .badge {
   margin-left: auto; font-size: 10px; color: var(--muted);
-  background: var(--panel-2); border-radius: 8px; padding: 1px 6px;
+  background: var(--panel-2); border-radius: var(--radius-pill); padding: 1px 6px;
 }
 
 /* --- main --------------------------------------------------------------- */
@@ -157,9 +162,8 @@ input[type="color"] {
 .view.active { display: block; }
 .view > h2 {
   font-family: var(--font-display);
-  margin: 0 0 3px; font-size: 17px; font-weight: 600;
+  margin: 0 0 10px; font-size: 17px; font-weight: 600;
 }
-.view > .lede { margin: 0 0 12px; color: var(--muted); max-width: 70ch; }
 
 /* A plot view fills the window. The heading and sub-tabs sit on the dark
    chrome; below them the working surface runs edge to edge in the desktop's
@@ -175,12 +179,14 @@ input[type="color"] {
 .view.plot-view .plot-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* Panels that are documents rather than charts (the Summary tab) scroll. */
 .view.plot-view .plot-panel.scrolls { overflow: auto; }
+.summary-doc { padding: 2px 18px 18px; }
+.summary-doc > .section:first-child { border-top: none; }
 
 /* --- panels / forms ----------------------------------------------------- */
 
 .panel {
   background: var(--panel); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 11px 13px; margin-bottom: 11px;
+  border-radius: var(--radius-box); padding: 11px 13px; margin-bottom: 11px;
 }
 .panel > h3 {
   font-family: var(--font-display);
@@ -189,9 +195,63 @@ input[type="color"] {
 }
 .panel > h3 .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
 
+/* A section: settings under a heading rule. The setup pages and the run
+   summary are made of these rather than boxed panels; a box is kept for
+   what needs a frame (a log, a list you scroll, a dialog). */
+.section { border-top: 1px solid var(--border); padding: 9px 0 14px; min-width: 0; }
+.section > h3 {
+  font-family: var(--font-display);
+  margin: 0 0 8px; font-size: 13px; font-weight: 600;
+  color: var(--text); display: flex; align-items: center; gap: 8px;
+}
+.section > h3 .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
+/* Settings side by side in aligned columns, a rule between them, as many
+   to a row as fit and the rest on the next row. Every section has a left
+   and a top rule; the grid is pulled left by one rule and one padding and
+   clipped, which hides the rule at the start of each row however it wraps. */
+.settings-columns { overflow: hidden; border-top: 1px solid var(--border); }
+/* Up by one rule as well: the first row's own top rules are clipped, and the
+   full-width rule above stands for them. Later rows keep theirs. */
+.settings-flow {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  margin: -1px 0 0 -17px;
+}
+.settings-flow > .section {
+  min-width: 0; padding: 9px 16px 14px; border-left: 1px solid var(--border);
+}
+.settings-columns + .section { border-top: 1px solid var(--border); }
+
+/* "?" marks: the longer explanations, shown on hover or focus. */
+.help-tip {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 1px solid #6a6a6a; color: var(--muted);
+  font-family: var(--font); font-size: 10px; font-weight: 600; line-height: 1;
+  cursor: help; user-select: none;
+}
+.help-tip:hover, .help-tip:focus-visible { color: var(--text); border-color: var(--text); outline: none; }
+/* In running text (a checkbox or field label): on the text's middle line. */
+.check > span > .help-tip, .field > label > .help-tip { vertical-align: middle; position: relative; top: -1px; }
+.tip-popup {
+  position: fixed; z-index: 70; display: none; max-width: 340px;
+  background: var(--panel-2); color: var(--text); border: 1px solid #565656;
+  border-radius: var(--radius-box); padding: 7px 10px;
+  font-size: 12px; font-weight: 400; line-height: 1.45; white-space: pre-line;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45); pointer-events: none;
+}
+
+/* A filter's seldom-changed settings, collapsed under its switches. */
+.settings-disclosure { margin-top: 2px; }
+.collapsible.settings-disclosure > .collapsible-head {
+  font-weight: 400; font-size: 12px; color: var(--muted); padding: 3px 0;
+}
+.collapsible.settings-disclosure > .collapsible-head:hover { color: var(--text); }
+.collapsible.settings-disclosure > .collapsible-body { padding: 6px 0 0 12px; }
+
 /* Collapsible panel: a disclosure row that toggles its body. Used for the
    demo dataset block and for each section of the details rail. */
 .collapsible > .collapsible-head {
+  font-family: var(--font-display);
   display: flex; align-items: center; gap: 8px; width: 100%;
   background: none; border: none; color: var(--text);
   padding: 0; cursor: pointer; text-align: left; font-weight: 600; font-size: 13px;
@@ -220,18 +280,23 @@ input[type="color"] {
 .field label { color: var(--muted); font-size: 12px; }
 .field input[type="text"], .field input[type="number"], .field select, .field textarea {
   background: #1c1c1c; border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 6px 8px; width: 100%;
+  border-radius: var(--radius); padding: 5px 8px; width: 100%;
 }
+/* A number needs a number's width, not the column's. */
+.field input[type="number"] { max-width: 150px; }
+.field select, .field input[type="text"] { max-width: 360px; }
+.field select.short { max-width: 150px; }
 .field input:focus, .field select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
 .field.inline { flex-direction: row; align-items: center; gap: 8px; }
-.field .suffix { color: var(--muted); font-size: 12px; }
+.field-row { display: flex; gap: 16px; flex-wrap: wrap; }
+.field-row > .field { flex: 0 1 240px; min-width: 180px; }
 
 .check { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
 .check input { accent-color: var(--accent); width: 14px; height: 14px; }
 .check.disabled { opacity: .45; cursor: not-allowed; }
 
-.radio-row { display: flex; gap: 16px; padding: 4px 0 8px; }
-.radio-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.radio-row { display: flex; align-items: center; gap: 16px; padding: 4px 0 8px; }
+.radio-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
 .radio-row input { accent-color: var(--accent); }
 
 button.btn {
@@ -250,11 +315,10 @@ button.btn.small { padding: 3px 9px; font-size: 12px; }
 
 .slot {
   display: flex; align-items: center; gap: 10px;
-  padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius);
-  background: var(--panel-2); margin-bottom: 5px;
+  padding: 7px 8px; border-bottom: 1px solid var(--border);
 }
-.slot:last-of-type { margin-bottom: 0; }
-.slot.dragover { border-color: var(--accent); background: #2b3a38; }
+.slot:last-child { border-bottom: none; }
+.slot.dragover { background: #2b3a38; box-shadow: inset 2px 0 0 var(--accent); }
 .slot .slot-name {
   width: 148px; flex: 0 0 148px; font-family: var(--font-display); font-weight: 600;
 }
@@ -278,7 +342,7 @@ select option { background: #1c1c1c; color: var(--text); }
 /* --- groupset (Plot Feature Set) editor --------------------------------- */
 
 .groupsets { display: grid; grid-template-columns: 210px 1fr; gap: 14px; }
-.groupset-list { border: 1px solid var(--border); border-radius: var(--radius); background: #1c1c1c; }
+.groupset-list { border: 1px solid var(--border); border-radius: var(--radius-box); background: #1c1c1c; }
 .groupset-list ul { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
 .groupset-list li {
   display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer;
@@ -287,15 +351,15 @@ select option { background: #1c1c1c; color: var(--text); }
 .groupset-list li:hover { background: var(--panel); }
 .groupset-list li.active { background: var(--panel-2); }
 .groupset-list li .swatch {
-  width: 12px; height: 12px; border-radius: 2px; border: 1px solid #666; flex: 0 0 12px;
+  width: 12px; height: 12px; border-radius: var(--radius); border: 1px solid #666; flex: 0 0 12px;
 }
 .groupset-list li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .groupset-list .list-actions { display: flex; gap: 4px; padding: 6px; border-top: 1px solid var(--border); }
 
 .group-buckets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.bucket { border: 1px solid var(--border); border-radius: var(--radius); background: #1c1c1c; min-height: 130px; }
+.bucket { border: 1px solid var(--border); border-radius: var(--radius-box); background: #1c1c1c; min-height: 130px; }
 .bucket.dragover { border-color: var(--accent); }
-.bucket h4 { margin: 0; padding: 6px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.bucket h4 { font-family: var(--font-display); margin: 0; padding: 6px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
 .bucket ul { list-style: none; margin: 0; padding: 4px; min-height: 90px; }
 .bucket li {
   padding: 4px 8px; margin-bottom: 3px; background: var(--panel-2);
@@ -405,7 +469,7 @@ select option { background: #1c1c1c; color: var(--text); }
 
 .plot-legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 2px 0; }
 .plot-legend .item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.plot-legend .swatch { width: 11px; height: 11px; border-radius: 2px; }
+.plot-legend .swatch { width: 11px; height: 11px; border-radius: var(--radius); }
 
 /* --- tables ------------------------------------------------------------- */
 
@@ -414,13 +478,13 @@ table.data th, table.data td {
   text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
-table.data th { color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--panel); }
+table.data th { font-family: var(--font-display); color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--panel); }
 table.data th .sort { color: var(--accent); }
 table.data tbody tr { cursor: pointer; }
 table.data tbody tr:hover { background: var(--panel-2); }
 table.data tbody tr.selected { background: #2b3a38; }
 table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.table-wrap { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.table-wrap { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-box); }
 
 .stat-row { display: flex; gap: 24px; flex-wrap: wrap; }
 .stat { min-width: 120px; }
@@ -431,7 +495,7 @@ table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* --- misc --------------------------------------------------------------- */
 
 .log {
-  background: #141414; border: 1px solid var(--border); border-radius: var(--radius);
+  background: #141414; border: 1px solid var(--border); border-radius: var(--radius-box);
   font-family: var(--mono); font-size: 11.5px; line-height: 1.45;
   padding: 10px; max-height: 340px; overflow: auto; white-space: pre-wrap;
   color: #b9b9b9;
@@ -456,18 +520,18 @@ table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
    canvas sits in its bottom-right corner, and the text scrolls on top. */
 .terminal {
   position: relative; display: flex; flex-direction: column; overflow: hidden;
-  background: #141414; border: 1px solid var(--border); border-radius: var(--radius);
+  background: #141414; border: 1px solid var(--border); border-radius: var(--radius-box);
 }
 .terminal > .log {
   position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; max-height: none;
   background: transparent; border: 0; border-radius: 0;
 }
 .terminal > canvas.dino {
-  position: absolute; right: 16px; bottom: 8px; z-index: 0;
+  position: absolute; right: 22px; bottom: 22px; z-index: 0;
   image-rendering: crisp-edges; image-rendering: pixelated; pointer-events: none;
 }
 .notice {
-  padding: 9px 12px; border-radius: var(--radius); margin-bottom: 12px;
+  padding: 9px 12px; border-radius: var(--radius-box); margin-bottom: 12px;
   border-left: 3px solid var(--muted); background: var(--panel-2);
 }
 .notice.error { border-left-color: var(--danger); color: #f0b4b4; }
@@ -475,7 +539,7 @@ table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .notice.ok { border-left-color: var(--ok); }
 .notice.info { border-left-color: var(--accent); }
 
-.progress { height: 4px; background: #1b1b1b; border-radius: 2px; overflow: hidden; }
+.progress { height: 4px; background: #1b1b1b; border-radius: var(--radius-pill); overflow: hidden; }
 .progress > div { height: 100%; background: var(--accent); width: 30%; animation: slide 1.4s ease-in-out infinite; }
 @keyframes slide { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
 
@@ -489,7 +553,7 @@ table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .toast-host { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
 .toast {
   background: var(--panel-2); border: 1px solid var(--border); border-left-width: 3px;
-  border-radius: var(--radius); padding: 10px 14px; max-width: 380px;
+  border-radius: var(--radius-box); padding: 10px 14px; max-width: 380px;
   box-shadow: 0 4px 18px rgba(0, 0, 0, .5);
 }
 .toast.error { border-left-color: var(--danger); }
@@ -498,10 +562,13 @@ table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .muted { color: var(--muted); }
 .mono { font-family: var(--mono); }
-/* The session-import panel accepts a dragged .mpct, like the file slots. */
+/* The demo and session row accepts a dragged .mpct, like the file slots. */
+.source-row { padding: 0 0 12px; }
+.source-row .spacer { flex: 1; }
+.source-row.dragover { background: #22312f; box-shadow: 0 0 0 1px var(--accent); }
 .panel.dragover { border-color: var(--accent); background: #22312f; }
 .session-status:empty { display: none; }
-.session-status { margin-top: 10px; }
+.session-status { margin: -4px 0 12px; }
 
 /* --- sign-in ------------------------------------------------------------
    Shown in place of the app, not over it: with no login every API call is
@@ -514,7 +581,7 @@ table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .login-card {
   width: 340px; max-width: 100%;
   background: var(--panel); border: 1px solid var(--border);
-  border-radius: 6px; padding: 22px 24px 24px;
+  border-radius: var(--radius-box); padding: 22px 24px 24px;
   box-shadow: 0 18px 44px rgba(0, 0, 0, .45);
 }
 .login-brand { display: flex; align-items: center; gap: 11px; margin-bottom: 20px; }
@@ -539,7 +606,7 @@ table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .hidden { display: none !important; }
 .pill {
-  display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 11px;
+  display: inline-block; padding: 1px 8px; border-radius: var(--radius-pill); font-size: 11px;
   background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
 }
 
@@ -548,14 +615,12 @@ table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
    draggable boundary. Only the table body scrolls, so the arrow keys always
    move the selection instead of scrolling the page away underneath it. */
 
-.features-view .plot-host { flex: 1; min-height: 0; display: flex; gap: 0;
-  padding: 14px 18px; }
+.features-view .plot-host { flex: 1; min-height: 0; display: flex; gap: 0; }
 .table-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .table-pane > .plot-toolbar {
   padding: 4px 10px; gap: 8px; font-size: 12px;
   background: var(--panel-2); color: var(--text);
-  border: 1px solid var(--border); border-bottom: none;
-  border-radius: var(--radius) var(--radius) 0 0;
+  border-bottom: 1px solid var(--border);
 }
 .table-pane > .plot-toolbar .status { color: var(--muted); }
 .table-pane > .plot-toolbar label,
@@ -567,9 +632,7 @@ table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .table-pane > .plot-toolbar .check { padding: 0; gap: 5px; }
 .table-pane > .plot-toolbar .btn:hover:not(:disabled) { background: var(--control-hover); }
 .table-scroll {
-  flex: 1; min-height: 0; overflow: auto;
-  border: 1px solid var(--border); border-top: none;
-  border-radius: 0 0 var(--radius) var(--radius); background: var(--panel);
+  flex: 1; min-height: 0; overflow: auto; background: var(--panel);
   outline: none;
 }
 .table-scroll:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
@@ -631,7 +694,7 @@ table.features td.col-sel:hover, table.features td.col-flag:hover { background: 
   position: absolute; z-index: 20; top: 100%; left: 0; min-width: 100%;
   max-height: 240px; overflow: auto; margin-top: 2px;
   background: var(--panel-2); border: 1px solid #565656;
-  border-radius: var(--radius); padding: 3px;
+  border-radius: var(--radius-box); padding: 3px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
 }
 .cat-option {
@@ -644,7 +707,7 @@ table.features td.col-sel:hover, table.features td.col-flag:hover { background: 
 .tri-option { width: 100%; background: none; border: none; color: var(--text); text-align: left; }
 .tri-box {
   width: 14px; height: 14px; flex: none; display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid #6a6a6a; border-radius: 2px; background: #1c1c1c; font-size: 11px; line-height: 1;
+  border: 1px solid #6a6a6a; border-radius: var(--radius); background: #1c1c1c; font-size: 11px; line-height: 1;
 }
 .tri-box.in { background: var(--accent); border-color: var(--accent); color: #fff; }
 .tri-box.out { background: var(--danger); border-color: var(--danger); color: #fff; }
@@ -669,7 +732,7 @@ table.features td.col-sel:hover, table.features td.col-flag:hover { background: 
    rail's length under you. (At the bottom of the rail a shorter box pulled
    the whole panel up a step.) */
 .matches-panel .structure {
-  background: #ffffff; border-radius: var(--radius); padding: 6px;
+  background: #ffffff; border-radius: var(--radius-box); padding: 6px;
   height: 204px; display: flex; align-items: center; justify-content: center;
 }
 .matches-panel .structure img { max-height: 190px; max-width: 100%; }
@@ -677,7 +740,7 @@ table.features td.col-sel:hover, table.features td.col-flag:hover { background: 
 .match-caption .match-title { font-weight: 600; color: var(--text); margin-bottom: 2px; }
 .match-list {
   max-height: 168px; overflow: auto;
-  border: 1px solid var(--border); border-radius: var(--radius); background: #1c1c1c;
+  border: 1px solid var(--border); border-radius: var(--radius-box); background: #1c1c1c;
   outline: none;
 }
 .match-list:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
@@ -696,7 +759,7 @@ table.features td.col-sel:hover, table.features td.col-flag:hover { background: 
 .kv dd.bad { color: var(--warn); }
 .detail-fields { display: flex; gap: 46px; flex-wrap: wrap; align-items: flex-start; }
 .detail-fields h5 {
-  margin: 0 0 8px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
+  font-family: var(--font-display); margin: 0 0 8px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
   color: var(--muted); font-weight: 600;
 }
 .matches { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: start; }
@@ -723,7 +786,7 @@ table.features td.col-sel:hover, table.features td.col-flag:hover { background: 
   background: var(--panel-2); border-bottom: 1px solid var(--border);
 }
 .rail-header .rail-title {
-  font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
+  font-family: var(--font-display); font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
   color: var(--muted); font-weight: 600;
 }
 .rail-header .spacer { flex: 1; }
@@ -763,7 +826,7 @@ table.features td.col-sel:hover, table.features td.col-flag:hover { background: 
 }
 .rail-toggle:hover { color: var(--text); border-color: var(--accent); }
 .details-rail h4 {
-  margin: 0 0 10px; font-size: 13px; font-weight: 600;
+  font-family: var(--font-display); margin: 0 0 10px; font-size: 13px; font-weight: 600;
   word-break: break-all; line-height: 1.35;
 }
 .details-rail .rail-head { display: flex; align-items: flex-start; gap: 8px; }
@@ -780,7 +843,7 @@ table.features td.col-sel:hover, table.features td.col-flag:hover { background: 
      desktop draws them), which needs more than a single bar chart did. The
      height is set inline from the rail's saved layout and dragged by the
      handle below. */
-  background: var(--plot-bg); border-radius: var(--radius); height: 235px;
+  background: var(--plot-bg); border-radius: var(--radius-box); height: 235px;
 }
 .details-rail .mini-plot-wrap { display: flex; flex-direction: column; }
 /* The boundary under a plot panel: drag it to divide the rail's height
@@ -790,7 +853,7 @@ table.features td.col-sel:hover, table.features td.col-flag:hover { background: 
 }
 .details-rail .section-resizer::before {
   content: ''; position: absolute; left: 38%; right: 38%; top: 4px; height: 2px;
-  background: #4a4a4a; border-radius: 1px;
+  background: #4a4a4a; border-radius: var(--radius-pill);
 }
 .details-rail .section-resizer:hover::before,
 .details-rail .section-resizer.dragging::before { background: var(--accent); }
@@ -801,8 +864,18 @@ table.features td.col-sel:hover, table.features td.col-flag:hover { background: 
 .details-rail .rail-actions { margin-top: auto; padding-top: 10px; display: flex; gap: 6px; }
 .details-rail .rail-actions .btn { width: 100%; }
 
-.structure { background: #fff; border-radius: var(--radius); padding: 6px; text-align: center; }
+.structure { background: #fff; border-radius: var(--radius-box); padding: 6px; text-align: center; }
 .structure svg, .structure img { max-width: 100%; height: auto; }
+
+/* --- Downloads ----------------------------------------------------------- */
+table.data.downloads { margin-bottom: 12px; }
+table.data.downloads th { position: static; cursor: default; background: none; }
+table.data.downloads tbody tr { cursor: default; }
+
+/* --- Run: what is about to run ------------------------------------------- */
+.run-summary { margin-bottom: 4px; }
+.run-summary .notice div + div { margin-top: 3px; }
+.run-kv { margin: 0 0 12px; font-size: 13px; row-gap: 4px; }
 
 /* --- links styled as buttons (downloads) ------------------------------- */
 
@@ -818,7 +891,7 @@ a.btn.small { padding: 3px 9px; font-size: 12px; }
 
 dialog.mapping {
   background: var(--panel); color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 0;
+  border-radius: var(--radius-box); padding: 0;
   width: min(1180px, 96vw); height: min(880px, 92vh);
 }
 dialog.mapping[open] { display: flex; flex-direction: column; }
@@ -835,11 +908,25 @@ dialog.mapping::backdrop { background: rgba(0, 0, 0, .55); }
 .mapping input.short { width: 52px; font-family: var(--mono); }
 dialog.mapping:focus, dialog.mapping:focus-visible { outline: none; }
 
+/* --- Feature Info: dynamic FDR warning ------------------------------------ */
+
+dialog.fdr-warning {
+  background: var(--panel); color: var(--text); border: 1px solid var(--danger);
+  border-radius: var(--radius-box); padding: 14px 18px 16px; width: min(500px, 94vw);
+}
+dialog.fdr-warning::backdrop { background: rgba(0, 0, 0, .6); }
+dialog.fdr-warning:focus, dialog.fdr-warning:focus-visible { outline: none; }
+.fdr-warning-title { margin: 0 0 10px; color: var(--danger); font-family: var(--font-display); font-size: 16px; }
+.fdr-warning p { margin: 0 0 9px; line-height: 1.45; }
+.fdr-warning .check { margin-top: 6px; }
+.fdr-warning-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.fdr-warning-foot .spacer { flex: 1; }
+
 /* --- Feature Info: database search settings ------------------------------ */
 
 dialog.search-settings {
   background: var(--panel); color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 14px 18px 16px; width: min(560px, 94vw);
+  border-radius: var(--radius-box); padding: 14px 18px 16px; width: min(560px, 94vw);
 }
 dialog.search-settings::backdrop { background: rgba(0, 0, 0, .55); }
 dialog.search-settings:focus, dialog.search-settings:focus-visible { outline: none; }
@@ -858,7 +945,7 @@ dialog.search-settings:focus, dialog.search-settings:focus-visible { outline: no
 .mapping .m-example .mono { font-size: 12px; }
 .mapping .tokens { display: inline-flex; align-items: center; gap: 1px; font-family: var(--mono); }
 .mapping .tok {
-  padding: 1px 6px; border-radius: 3px; background: #1c1c1c; border: 1px solid var(--border);
+  padding: 1px 6px; border-radius: var(--radius); background: #1c1c1c; border: 1px solid var(--border);
   font-family: var(--mono); font-size: 12px;
 }
 .mapping .tok.click { cursor: pointer; }
@@ -878,13 +965,14 @@ dialog.search-settings:focus, dialog.search-settings:focus-visible { outline: no
 .mapping .pill.click { cursor: pointer; color: var(--text); border-color: var(--accent); }
 .mapping .m-body { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 0 16px 8px; }
 .mapping .m-table, .mapping .m-groups {
-  min-height: 0; overflow: auto; border: 1px solid var(--border); background: var(--panel-2);
+  min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-box);
+  background: var(--panel-2);
 }
 .mapping .m-table { flex: 1; min-width: 0; }
 .mapping .m-table table { width: 100%; border-collapse: collapse; }
 .mapping .m-table th {
   position: sticky; top: 0; z-index: 1; background: #333; text-align: left;
-  padding: 5px 8px; font-weight: 600; font-size: 12px;
+  padding: 5px 8px; font-family: var(--font-display); font-weight: 600; font-size: 12px;
 }
 .mapping .m-table td { padding: 2px 6px; border-top: 1px solid #343434; }
 .mapping .m-table td input { width: 100%; padding: 3px 6px; }
@@ -918,7 +1006,7 @@ dialog.search-settings:focus, dialog.search-settings:focus-visible { outline: no
   position: fixed; z-index: 50; min-width: 150px;
   display: flex; flex-direction: column;
   background: var(--panel-2); border: 1px solid #565656;
-  border-radius: var(--radius); padding: 3px;
+  border-radius: var(--radius-box); padding: 3px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
 }
 .dino-menu button {
@@ -938,10 +1026,9 @@ dialog.search-settings:focus, dialog.search-settings:focus-visible { outline: no
 
 /* --- Feature Info hit filters ------------------------------------------ */
 .table-pane > .plot-toolbar.hit-filters {
-  border-radius: 0; border-top: 1px solid var(--border);
   flex-direction: column; align-items: stretch; gap: 4px;
 }
-.hit-filters .hit-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hit-filters .hit-row { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
 .hit-filters .hit-row .spacer { flex: 1; }
 
 .hit-filters input.cosine-min { width: 58px; }
@@ -955,19 +1042,19 @@ dialog.search-settings:focus, dialog.search-settings:focus-visible { outline: no
 /* MS1 / Either / MS2: a three-stop switch, the chosen stop a labelled pill. */
 .scope-switch {
   position: relative; display: inline-flex; align-items: center; gap: 0;
-  padding: 2px; border: 1px solid #565656; border-radius: 12px; background: #1c1c1c;
+  padding: 1px; border: 1px solid #565656; border-radius: var(--radius-pill); background: #1c1c1c;
 }
 .scope-switch::before {
-  content: ''; position: absolute; left: 24px; right: 24px; top: 50%; height: 2px;
-  margin-top: -1px; background: #4a4a4a;
+  content: ''; position: absolute; left: 18px; right: 18px; top: 50%; height: 1px;
+  background: #4a4a4a;
 }
 .scope-switch .scope-stop {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
-  width: 48px; height: 18px; padding: 0; border: none; border-radius: 9px;
-  background: none; cursor: pointer; font-size: 11px; font-weight: 600; color: #fff;
+  width: 34px; height: 15px; padding: 0; border: none; border-radius: var(--radius-pill);
+  background: none; cursor: pointer; font-size: 10px; font-weight: 600; color: #fff;
 }
 .scope-switch .scope-stop:not(.active)::after {
-  content: ''; width: 8px; height: 8px; border-radius: 50%; background: #6a6a6a;
+  content: ''; width: 6px; height: 6px; border-radius: 50%; background: #6a6a6a;
 }
 .scope-switch .scope-stop:not(.active):hover:not(:disabled)::after { background: var(--text); }
 .scope-switch .scope-stop.active.scope-ms1 { background: var(--accent-dim); }
@@ -985,9 +1072,9 @@ dialog.search-settings:focus, dialog.search-settings:focus-visible { outline: no
   background: #1c1c1c; color: var(--text); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 2px 6px; font-size: 12px;
 }
-.hit-filters input.hit-name { width: 130px; }
+.hit-filters input.hit-name { width: 110px; }
 .hit-filters input.hit-name:not(:placeholder-shown) { border-color: var(--accent); }
-.hit-filters .cat-filter { width: 130px; }
+.hit-filters .cat-filter { width: 110px; }
 .hit-filters .cat-button { font-size: 12px; padding: 2px 6px; }
 .hit-filters .activity-filter .cat-menu { min-width: 260px; }
 .hit-filters .cat-option input.conj-min { width: 52px; padding: 1px 4px; }
@@ -1002,7 +1089,7 @@ dialog.search-settings:focus, dialog.search-settings:focus-visible { outline: no
 .taxon-picker .suggest { flex: 1; min-width: 0; }
 .field .taxon-picker .suggest input.taxon-input { width: 100%; }
 .suggest { position: relative; }
-.suggest input.taxon-input { width: 120px; }
+.suggest input.taxon-input { width: 100px; }
 .suggest.active input.taxon-input { border-color: var(--accent); }
 .suggest-menu { min-width: 260px; }
 .suggest-option { justify-content: space-between; gap: 14px; }
@@ -1011,14 +1098,14 @@ dialog.search-settings:focus, dialog.search-settings:focus-visible { outline: no
 /* --- substructure sketcher --------------------------------------------- */
 dialog.sketcher {
   background: var(--panel); color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 0; width: 676px;
+  border-radius: var(--radius-box); padding: 0; width: 676px;
 }
 dialog.sketcher::backdrop { background: rgba(0, 0, 0, .55); }
 dialog.sketcher:focus, dialog.sketcher:focus-visible { outline: none; }
 .sketcher .sk-head { padding: 12px 16px 6px; }
 .sketcher .sk-head h3 { margin: 0; font-family: var(--font-display); font-size: 15px; }
 .sketcher .sk-editor {
-  width: 640px; height: 380px; margin: 0 16px; background: #fff; border-radius: var(--radius);
+  width: 640px; height: 380px; margin: 0 16px; background: #fff; border-radius: var(--radius-box);
   display: flex; align-items: center; justify-content: center; color: #555;
 }
 .sketcher .sk-row { padding: 8px 16px 0; }
@@ -1050,7 +1137,7 @@ table.features tbody tr.pending td { color: var(--muted); }
 .rail-selection .selection-head strong { font-size: 12px; }
 .rail-selection .selection-list {
   max-height: 150px; overflow-y: auto; background: #1c1c1c;
-  border: 1px solid var(--border); border-radius: var(--radius);
+  border: 1px solid var(--border); border-radius: var(--radius-box);
 }
 .rail-selection .selection-item { display: flex; align-items: stretch; border-bottom: 1px solid #262626; }
 .rail-selection .selection-item:last-child { border-bottom: none; }
@@ -1144,7 +1231,7 @@ table.features tbody tr.empty-row:hover { background: none; }
 .link-button:disabled { color: var(--muted); cursor: default; }
 
 /* --- admin ------------------------------------------------------------------ */
-.admin-view .panel h3 input[type=search] { margin-left: auto; width: 220px; font-weight: 400; }
+.admin-view .section h3 input[type=search] { margin-left: auto; width: 220px; font-weight: 400; }
 .admin-view table.admin-users select { padding: 2px 4px; font-size: 12px; }
 .admin-view .pill { margin-left: 6px; }
 .admin-view .allowlist { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1175,7 +1262,7 @@ table.features tbody tr.empty-row:hover { background: none; }
 .analogue-actions .spacer { flex: 1; }
 .analogue-list {
   max-height: 210px; overflow-y: auto; background: #1c1c1c;
-  border: 1px solid var(--border); border-radius: var(--radius);
+  border: 1px solid var(--border); border-radius: var(--radius-box);
 }
 .analogue-list button {
   background: none; border: none; color: var(--text); font: inherit; font-size: 12px;
@@ -1208,19 +1295,19 @@ table.features tbody tr.empty-row:hover { background: none; }
 
 /* --- Beta filters and ion forms (Filtering / Analysis Settings) ---------- */
 .beta-tag {
-  display: inline-block; padding: 0 6px; border-radius: 8px;
+  display: inline-block; padding: 0 6px; border-radius: var(--radius-pill);
   font-size: 10px; line-height: 15px; letter-spacing: .04em; text-transform: uppercase;
   color: var(--warn); border: 1px solid var(--warn);
 }
-/* The switch that hands a section to its beta filter, set off from the
-   section's own controls underneath. */
-.check.beta-switch {
-  margin: -2px 0 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
-}
-.beta-line { margin: -4px 0 6px; }
-.panel.ion-mode .radio-row { padding-bottom: 2px; }
-.panel.ion-mode p { margin: 6px 0 0; max-width: 90ch; }
-.panel.ion-mode .notice { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; }
+/* The switch that hands a section to its beta filter. */
+.check.beta-switch { margin: -2px 0 2px; }
+.ion-mode { margin-bottom: 12px; }
+.ion-mode-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ion-mode-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.ion-mode-row input { accent-color: var(--accent); }
+.ion-mode-label { font-family: var(--font-display); font-weight: 600; }
+.ion-mode-neg { display: inline-flex; align-items: center; gap: 6px; }
+.ion-mode .notice { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; }
 .ion-forms {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   column-gap: 14px; padding: 2px 0;
@@ -1242,7 +1329,7 @@ table.features tbody tr.empty-row:hover { background: none; }
 .login-cite .link-button { font-size: 12px; }
 dialog.credits {
   background: var(--panel); color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 18px 22px 20px; width: min(560px, 92vw);
+  border-radius: var(--radius-box); padding: 18px 22px 20px; width: min(560px, 92vw);
   max-height: 88vh; overflow-y: auto; font-size: 13px; line-height: 1.5;
 }
 dialog.credits::backdrop { background: rgba(0, 0, 0, .55); }

@@ -117,7 +117,7 @@ export function createDetailsRail({ onCollapse, onOpenFeatureInfo } = {}) {
         el('strong', { text: `${ids.length.toLocaleString()} features selected` }),
         el('span', { class: 'spacer' }),
         el('button', {
-          class: 'btn small', type: 'button', text: 'Export CSV',
+          class: 'btn small', type: 'button', text: 'Export',
           title: 'Save the selected features, with their best database matches',
           on: { click: (event) => exportSelected(event.currentTarget) },
         }),

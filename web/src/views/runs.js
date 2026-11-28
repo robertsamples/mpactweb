@@ -26,7 +26,7 @@ export async function showRunsDialog() {
     dialog = el('dialog', {
       style: {
         background: 'var(--panel)', color: 'var(--text)', border: '1px solid var(--border)',
-        borderRadius: 'var(--radius)', padding: '0', width: 'min(760px, 92vw)',
+        borderRadius: 'var(--radius-box)', padding: '0', width: 'min(760px, 92vw)',
       },
     });
     dialog.addEventListener('click', (event) => {
@@ -38,7 +38,8 @@ export async function showRunsDialog() {
   const body = el('div', { style: { padding: '18px 20px 22px' } });
   clear(dialog).append(body);
   body.append(el('div', { class: 'btn-row', style: { marginBottom: '12px' } }, [
-    el('h3', { text: 'Analysis runs', style: { margin: '0', flex: '1' } }),
+    el('h3', { text: 'Previous analyses',
+                 style: { margin: '0', flex: '1', fontFamily: 'var(--font-display)' } }),
     el('button', { class: 'btn small', text: 'Close', on: { click: () => dialog.close() } }),
   ]));
 

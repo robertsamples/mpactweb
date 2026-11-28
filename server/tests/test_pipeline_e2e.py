@@ -436,7 +436,8 @@ def test_a_numeric_filter_leaves_out_features_with_no_value(client, completed_ru
     assert body['total'] == 0
     unfiltered = client.post(f'/api/runs/{completed_run}/features', json={'limit': 0}).json()
     assert unfiltered['total'] > 0
-    assert all(row[7] is None for row in unfiltered['rows'])
+    at = [column['key'] for column in unfiltered['columns']].index('msms_hits')
+    assert all(row[at] is None for row in unfiltered['rows'])
 
 
 def test_a_repeated_plot_request_gives_the_same_answer(client, completed_run):
@@ -467,7 +468,8 @@ def test_the_database_search_shows_up_in_cached_views(client, completed_run):
     after = client.post(f'/api/runs/{completed_run}/features', json={'limit': 0}).json()
     assert after['searched'] is True
     assert after['total'] == before['total']
-    assert any(row[6] is not None for row in after['rows'])
+    at = [column['key'] for column in after['columns']].index('hits')
+    assert any(row[at] is not None for row in after['rows'])
     compound = after['rows'][0][0]
     detail = client.get(f'/api/runs/{completed_run}/feature', params={'compound': compound}).json()
     assert detail['fields'].get('hits') is not None
@@ -631,6 +633,83 @@ def test_search_settings_change_without_running_again(client, completed_run):
     assert back['settings'] == before['settings']
     again = client.post(f'/api/runs/{completed_run}/dbsearch').json()
     assert again['matched'] == searched['matched']
+
+
+def _features(client, run, **options):
+    response = client.post(f'/api/runs/{run}/features',
+                           json={'limit': 0, 'with_ids': True, **options})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_dynamic_fdr_recalculates_q_over_the_tests_the_filters_leave(client, completed_run):
+    from app.plotdata import fdr
+    plain = _features(client, completed_run)
+    if not plain['fdr']['available']:
+        pytest.skip('this run has no q-values')
+    keys = [column['key'] for column in plain['columns']]
+    at = {key: keys.index(key) for key in ('q', 'p', 'm/z')}
+    static = {row[0]: row[at['q']] for row in plain['rows']}
+    tested = [row for row in plain['rows'] if row[at['q']] is not None]
+    assert tested and not plain['fdr']['dynamic'] and 'fdr_q' not in plain
+
+    # Over every test: the run's own q-values (tied p-values may get the
+    # smaller q, as Benjamini-Hochberg gives them).
+    everything = _features(client, completed_run, dynamic_fdr=True)
+    assert everything['fdr']['dynamic'] and everything['fdr']['tests'] == everything['fdr']['of']
+    assert everything['fdr']['of'] == len(tested)
+    assert [c['label'] for c in everything['columns'] if c['key'] == 'q'] == ['Dyn. q']
+    assert len(everything['fdr_q']) == len(everything['ids'])
+    dynamic = {row[0]: row[at['q']] for row in everything['rows']}
+    assert all(dynamic[c] <= static[c] * (1 + 1e-9) for c in static if static[c] is not None)
+    # Where they differ, the p-value is tied with another test's: the run's
+    # own q-values give tied p-values different q-values by sort order.
+    p_counts = {}
+    for row in tested:
+        key = round(row[at['p']], 12)
+        p_counts[key] = p_counts.get(key, 0) + 1
+    differing = [row for row in tested
+                 if abs(dynamic[row[0]] - static[row[0]]) > 1e-6 * static[row[0]]]
+    assert all(p_counts[round(row[at['p']], 12)] > 1 for row in differing)
+
+    # An m/z range: Benjamini-Hochberg over exactly the tests in it.
+    masses = sorted(row[at['m/z']] for row in tested)
+    low, high = masses[len(masses) // 4], masses[3 * len(masses) // 4]
+    ranged = _features(client, completed_run, dynamic_fdr=True,
+                       filters={'m/z': {'min': low, 'max': high}})
+    inside = [row for row in tested if low <= row[at['m/z']] <= high]
+    assert ranged['fdr']['tests'] == len(inside) < ranged['fdr']['of']
+    expected = dict(zip([row[0] for row in inside], fdr.bh([row[at['p']] for row in inside])))
+    for row in ranged['rows']:
+        if row[0] in expected:
+            assert row[at['q']] == pytest.approx(expected[row[0]], rel=1e-6)
+
+    # Fold change and q filters thin the table but not the tests.
+    for filters in ({'fc': {'min': 1.5}}, {'q': {'max': 0.05}}):
+        thinned = _features(client, completed_run, dynamic_fdr=True, filters=filters)
+        assert thinned['fdr']['tests'] == everything['fdr']['tests'], filters
+        assert len(thinned['rows']) < len(everything['rows']), filters
+    significant = _features(client, completed_run, dynamic_fdr=True,
+                            filters={'m/z': {'min': low, 'max': high}, 'q': {'max': 0.05}})
+    assert all(row[at['q']] <= 0.05 for row in significant['rows'])
+
+    # The export names the dynamic column with its family, beside the run's own.
+    header, rows, _ = _export(client, completed_run, dynamic_fdr=True,
+                              filters={'m/z': {'min': low, 'max': high}})
+    column = f'q_dynamic ({len(inside)} of {len(tested)} tests)'
+    assert column in header and '-logq' in header
+
+
+def test_preferences_keep_only_what_they_know(client):
+    assert client.put('/api/preferences', json={'fdr_warning_until': None}).status_code == 200
+    assert client.get('/api/preferences').json() == {}
+    saved = client.put('/api/preferences', json={'fdr_warning_until': 1_900_000_000})
+    assert saved.json() == {'fdr_warning_until': 1_900_000_000.0}
+    assert client.get('/api/preferences').json() == {'fdr_warning_until': 1_900_000_000.0}
+    assert client.put('/api/preferences', json={'theme': 'dark'}).status_code == 422
+    assert client.put('/api/preferences', json={'fdr_warning_until': 'soon'}).status_code == 422
+    client.put('/api/preferences', json={'fdr_warning_until': None})
+    assert client.get('/api/preferences').json() == {}
 
 
 def test_selected_features_export_whether_or_not_they_passed_filtering(client, completed_run):

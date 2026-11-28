@@ -4,7 +4,7 @@
  * external, or blocked. Shown only to the addresses in MPACT_ADMIN_EMAILS. */
 
 import { api } from '../api.js';
-import { bytes, clear, el, timeAgo, toast } from '../util.js';
+import { bytes, clear, el, helpTip, timeAgo, toast } from '../util.js';
 
 const ROLE_LABEL = { cms: 'CMS member', internal: 'Internal', external: 'External', blocked: 'Blocked' };
 
@@ -38,7 +38,7 @@ export function buildAdminView() {
     const count = (test) => users.filter(test).length;
     const stat = (label, value) => el('div', { class: 'stat' }, [
       el('div', { class: 'value', text: String(value) }), el('div', { class: 'label', text: label })]);
-    return el('div', { class: 'panel' }, [
+    return el('section', { class: 'section' }, [
       el('h3', { text: 'Overview' }),
       el('div', { class: 'stat-row' }, [
         stat('Accounts', users.length),
@@ -68,9 +68,9 @@ export function buildAdminView() {
       el('td', { class: 'num', text: String(row.count) }),
       el('td', { text: ROLE_LABEL[row.role] || row.role }),
     ])));
-    return el('div', { class: 'panel' }, [
+    return el('section', { class: 'section' }, [
       el('h3', {}, [el('span', { text: 'Sign-ups by domain' }),
-                    el('span', { class: 'hint', text: 'all that is recorded about where people are from' })]),
+                    helpTip('All that is recorded about where people are from.')]),
       data.domains.length
         ? el('table', { class: 'data' }, [
           el('thead', {}, [el('tr', {}, [el('th', { text: 'Domain' }), el('th', { class: 'num', text: 'Accounts' }),
@@ -116,7 +116,7 @@ export function buildAdminView() {
       type: 'search', placeholder: 'find an address', value: filter,
       on: { input: (event) => { filter = event.target.value.trim().toLowerCase(); render(); } },
     });
-    return el('div', { class: 'panel' }, [
+    return el('section', { class: 'section' }, [
       el('h3', {}, [el('span', { text: 'Accounts' }), search]),
       el('div', { class: 'table-wrap' }, [el('table', { class: 'data admin-users' }, [
         el('thead', {}, [el('tr', {}, ['Address', 'Role', 'Status', 'Signed up', 'Last active',
@@ -138,9 +138,9 @@ export function buildAdminView() {
         await load();
       } catch (error) { toast(error.message, 'error'); }
     };
-    return el('div', { class: 'panel' }, [
+    return el('section', { class: 'section' }, [
       el('h3', {}, [el('span', { text: 'Collaborators' }),
-                    el('span', { class: 'hint', text: 'addresses or whole domains treated as internal, before or after they sign up' })]),
+                    helpTip('Addresses or whole domains treated as internal, before or after they sign up.')]),
       el('div', { class: 'allowlist' }, data.allowlist.length
         ? data.allowlist.map((entry) => el('span', { class: 'pill allow-entry' }, [
           el('span', { text: entry }),

@@ -67,7 +67,7 @@ function snapshot(gd) {
     if (!/^[xy]axis\d*$/.test(key)) continue;
     const axis = layout[key];
     state[key] = axis.autorange
-      ? { autorange: true }
+      ? { autorange: axis.autorange === 'reversed' ? 'reversed' : true }
       : { range: Array.isArray(axis.range) ? axis.range.slice() : null };
   }
   return Object.keys(state).length ? state : null;
@@ -123,7 +123,7 @@ export function createNavbar(surface, { onClearSelection, isSelectionActive, onR
     const update = {};
     for (const [axis, value] of Object.entries(state)) {
       if (value.autorange) {
-        update[`${axis}.autorange`] = true;
+        update[`${axis}.autorange`] = value.autorange;
       } else if (value.range) {
         update[`${axis}.autorange`] = false;
         update[`${axis}.range`] = value.range;
@@ -149,9 +149,19 @@ export function createNavbar(surface, { onClearSelection, isSelectionActive, onR
       });
       return;
     }
+    // Back to the ranges the plot was drawn with (the volcano's y axis
+    // starts at 0, for one); autorange only where the plot left it on.
+    const view = gd._homeView || {};
     const update = {};
     for (const key of Object.keys(gd._fullLayout || {})) {
-      if (/^[xy]axis\d*$/.test(key)) update[`${key}.autorange`] = true;
+      if (!/^[xy]axis\d*$/.test(key)) continue;
+      const home = view[key];
+      if (home && home.range) {
+        update[`${key}.autorange`] = false;
+        update[`${key}.range`] = home.range.slice();
+      } else {
+        update[`${key}.autorange`] = home ? home.autorange : true;
+      }
     }
     applying = true;
     Promise.resolve(Plotly.relayout(gd, update)).finally(() => { applying = false; push(); });

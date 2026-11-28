@@ -33,6 +33,8 @@ TABLE_COLUMNS = (
     {'key': 'max', 'label': 'Max', 'type': 'number', 'digits': 0},
     {'key': 'groups', 'label': 'Sets', 'type': 'category'},
     {'key': 'fc', 'label': 'FC', 'type': 'number', 'digits': 3},
+    {'key': 'p', 'label': 'p', 'type': 'number', 'digits': 4},
+    {'key': 'q', 'label': 'q', 'type': 'number', 'digits': 4},
     {'key': 'hits', 'label': 'MS1 hits', 'type': 'number', 'digits': 0},
     {'key': 'msms_hits', 'label': 'MS2 hits', 'type': 'number', 'digits': 0},
 )
@@ -127,7 +129,8 @@ _VIEWS = Memo(limit=12)
 
 # Options that decide which rows are in the view and in what order. Paging
 # (offset, limit, with_ids) only chooses the slice returned.
-VIEW_OPTIONS = ('filters', 'sort', 'descending', 'include_filtered', 'hit_filter')
+VIEW_OPTIONS = ('filters', 'sort', 'descending', 'include_filtered', 'hit_filter',
+                'dynamic_fdr')
 
 
 def _stamp(path):
@@ -149,7 +152,7 @@ def _view(results, options, ms2_ids=None, ms2_stamp=None):
     if not options.get('hit_filter') and atlas_available():
         hits.prepare(results)
     if ms2_ids is not None and ms2_stamp is None:
-        return _build_view(results, options, ms2_ids)
+        return _build_view(results, options, ms2_ids, ms2_stamp)
     key = ('feature-view', file_key(results.iondict_path), _stamp(results.filtered_path),
            # The libraries this viewer's search uses, so members and others
            # never share a cached view.
@@ -158,10 +161,17 @@ def _view(results, options, ms2_ids=None, ms2_stamp=None):
            json.dumps({name: options.get(name) for name in VIEW_OPTIONS},
                       sort_keys=True, default=str),
            ms2_stamp if ms2_ids is not None else None)
-    return _VIEWS.get(key, lambda: _build_view(results, options, ms2_ids))
+    return _VIEWS.get(key, lambda: _build_view(results, options, ms2_ids, ms2_stamp))
 
 
-def _build_view(results, options, ms2_ids):
+def _unlog(frame, column):
+    """``10 ** -frame[column]`` (a p- or q-value from its -log10), or NaN."""
+    if column not in frame.columns:
+        return pd.Series(np.nan, index=frame.index)
+    return 10 ** -pd.to_numeric(frame[column], errors='coerce')
+
+
+def _build_view(results, options, ms2_ids, ms2_stamp=None):
     """Filter and sort the whole feature table.
 
     Sorting and filtering happen server-side over the whole set, so the list
@@ -180,6 +190,14 @@ def _build_view(results, options, ms2_ids):
     iondict = results.iondict(copy=False)
     compounds = iondict['Compound'].astype(str)
     keep = np.ones(len(iondict), dtype=bool)
+
+    # Dynamic FDR: q-values over the tests the filters leave (fdr.py), worked
+    # out before the filters below so that a q filter applies to them.
+    fdr_available = '-logq' in iondict.columns and bool(iondict['-logq'].notna().any())
+    dynamic = None
+    if options.get('dynamic_fdr') and fdr_available:
+        from . import fdr
+        dynamic = fdr.dynamic(results, options, ms2_ids, ms2_stamp)
 
     if not options.get('include_filtered', False):
         try:
@@ -211,6 +229,11 @@ def _build_view(results, options, ms2_ids):
         key = column['key']
         if key == 'msms_hits':
             values = _cells(compounds.map(msms_counts or {}))
+        elif key == 'p':
+            values = _cells(_unlog(iondict, '-logp'))
+        elif key == 'q':
+            values = ([dynamic['q'].get(compound) for compound in compounds]
+                      if dynamic is not None else _cells(_unlog(iondict, '-logq')))
         elif key in iondict.columns:
             values = _cells(iondict[key])
         else:
@@ -261,6 +284,10 @@ def _build_view(results, options, ms2_ids):
         'searched': bool('hits' in iondict.columns and iondict['hits'].notna().any()),
         'categories': treefilters.distinct_category_tokens(
             iondict['groups'].fillna('').tolist()) if 'groups' in iondict else [],
+        'fdr': {'available': fdr_available, 'dynamic': dynamic is not None,
+                'tests': dynamic['tests'] if dynamic else None,
+                'of': dynamic['of'] if dynamic else None},
+        'q_dynamic': dynamic['q'] if dynamic else None,
     }
 
 
@@ -312,9 +339,17 @@ def feature_table(results, options=None, ms2_ids=None, ms2_stamp=None):
         'msms_searched': view['msms_searched'],
         'searched': view['searched'],
         'categories': view['categories'],
+        'fdr': view['fdr'],
     }
+    if view['fdr']['dynamic']:
+        for column in table['columns']:
+            if column['key'] == 'q':
+                column['label'] = 'Dyn. q'
     if options.get('with_ids'):
         table['ids'] = view['ids']
+        # Every listed feature's dynamic q-value, for the plots.
+        if view['q_dynamic'] is not None:
+            table['fdr_q'] = [view['q_dynamic'].get(str(compound)) for compound in view['ids']]
     return table
 
 
@@ -348,6 +383,12 @@ def export_table(results, options=None, ms2_ids=None, ms2_stamp=None, ids=None):
 
     header = [str(name) for name in frame.columns]
     columns = [_cells(frame[name]) for name in frame.columns]
+
+    if view['q_dynamic'] is not None:
+        # Beside the run's own q (-logq above), and named with its family.
+        fdr = view['fdr']
+        header.append(f'q_dynamic ({fdr["tests"]} of {fdr["of"]} tests)')
+        columns.append([view['q_dynamic'].get(compound) for compound in order])
 
     flags = results.flags()
     if flags:

@@ -133,8 +133,10 @@ export function volcano(surface, payload, context, options = {}) {
   const fresh = !drawSelectable(surface, [payload, pqthresh, fcthresh], () => ({
     traces,
     layout: baseLayout({
-      xaxis: { ...gridded(), title: axisTitle(payload.x_label), range: xRange },
-      yaxis: { ...gridded(), title: axisTitle(payload.y_label), range: yRange },
+      // Panning and zooming stay within the drawn x range and above 0.
+      xaxis: { ...gridded(), title: axisTitle(payload.x_label), range: xRange,
+               minallowed: xRange[0], maxallowed: xRange[1] },
+      yaxis: { ...gridded(), title: axisTitle(payload.y_label), range: yRange, minallowed: 0 },
       shapes,
     }),
     config: imageFormat('volcano'),

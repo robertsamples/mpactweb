@@ -179,20 +179,27 @@ def file_key(path):
     return (str(path), stat.st_mtime_ns, stat.st_size)
 
 
-def load_csv(path, copy=True, **kwargs):
+def load_csv(path, copy=True, prepare=None, **kwargs):
     """Cached ``pd.read_csv``, keyed by (path, mtime, size, read options).
 
     Returns a copy, so a caller mutating the frame (adding a ``logfc``
     column, filtering rows) can't corrupt the cached original. A caller that
     only reads can pass ``copy=False`` and skip duplicating the whole table.
+    ``prepare(frame)``, when given, is applied once as the file is read.
     """
     path = Path(path)
     options = tuple(sorted((k, str(v)) for k, v in kwargs.items()))
+    if prepare is not None:
+        options += (('prepare', prepare.__name__),)
+
+    def read():
+        frame = pd.read_csv(path, **kwargs)
+        return prepare(frame) if prepare is not None else frame
     frame = None
     for _ in range(3):
         _wait_for_writer(path)
         identity = file_key(path)
-        frame = _CACHE.get(identity + (options,), lambda: pd.read_csv(path, **kwargs))
+        frame = _CACHE.get(identity + (options,), read)
         # A file replaced while it was being parsed gives a frame that matches
         # neither version: read it again under its new identity.
         try:
@@ -201,6 +208,14 @@ def load_csv(path, copy=True, **kwargs):
         except OSError:
             break
     return frame.copy() if copy else frame
+
+
+def _untested_have_no_q(frame):
+    """A feature with no p-value has no q-value. Runs analysed before the
+    core fix stored the smallest q-value of the others for such features."""
+    if '-logq' in frame.columns and '-logp' in frame.columns:
+        frame.loc[frame['-logp'].isna(), '-logq'] = np.nan
+    return frame
 
 
 def clear_cache():
@@ -361,7 +376,7 @@ class RunResults:
 
         ``copy=False`` hands back the cached frame itself, for callers that
         only read it."""
-        return load_csv(self.require(self.iondict_path), copy=copy,
+        return load_csv(self.require(self.iondict_path), copy=copy, prepare=_untested_have_no_q,
                         sep=',', header=[0], index_col=None)
 
     def feature_positions(self):

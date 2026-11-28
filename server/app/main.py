@@ -17,7 +17,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import accounts, auth, config, jobs, storage
-from .routers import admin, authroutes, files, results, runs
+from .routers import admin, authroutes, files, preferences, results, runs
 
 os.environ.setdefault('MPLBACKEND', 'Agg')
 
@@ -166,6 +166,7 @@ app.include_router(admin.router)
 app.include_router(files.router)
 app.include_router(runs.router)
 app.include_router(results.router)
+app.include_router(preferences.router)
 
 
 @app.get('/api/health')

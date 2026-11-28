@@ -8,8 +8,9 @@
 1. **Sidebar.** The **Setup** tabs (File Selection, Filtering Settings,
    Analysis Settings, Run) are the workflow, top to bottom. The **Results** tabs
    are disabled until an analysis completes.
-2. **Run chip and Runs.** The chip shows the analysis you are looking at and
-   its state. **Runs** opens the list of your previous analyses. See
+2. **Run chip and Previous analyses.** The chip shows the analysis you are
+   looking at and its state. **Previous analyses** opens the list of your
+   earlier analyses. See
    [Running and managing runs](../setup/running.md).
 3. **Plot controls.** Options for the current plot, such as thresholds, views
    and colour maps. Changes redraw the plot immediately.

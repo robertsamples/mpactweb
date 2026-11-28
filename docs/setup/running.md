@@ -30,7 +30,8 @@ waits in a queue and starts by itself.
 
 ## Previous runs
 
-**Runs** in the top bar lists every analysis in your workspace, newest first.
+**Previous analyses** in the top bar lists every analysis in your workspace,
+newest first.
 
 <figure markdown="span">
   ![The list of analysis runs](../images/runs-dialog.png)

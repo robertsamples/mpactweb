@@ -156,7 +156,21 @@ export function draw(surface, traces, layout, config = {}) {
   if (!ensurePlotly(surface)) return null;
   if (!surface._plotly) surface.innerHTML = '';
   surface._plotly = true;
+  surface._homeView = homeView(layout);
   return Plotly.react(surface, traces, layout, { ...CONFIG, ...config });
+}
+
+/** The axis ranges a plot is drawn with, for the navigation bar's Home:
+ *  a range the plot sets is its default view, not Plotly's autorange. */
+function homeView(layout) {
+  const view = {};
+  for (const [key, axis] of Object.entries(layout || {})) {
+    if (!/^[xy]axis\d*$/.test(key) || !axis) continue;
+    view[key] = Array.isArray(axis.range)
+      ? { range: axis.range.slice() }
+      : { autorange: axis.autorange === 'reversed' ? 'reversed' : true };
+  }
+  return view;
 }
 
 /* The selection marker: a bright yellow disc, a little larger than the point

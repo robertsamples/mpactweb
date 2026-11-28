@@ -96,46 +96,54 @@ function presetList() {
 }
 
 /**
- * The controls that flag the selection: a colour, "Flag" and "Unflag".
+ * The controls that flag the selection: a colour and one button. The button
+ * reads "Unflag" when every selected feature already has a flag of this
+ * colour, and takes their flags off; otherwise it reads "Flag" and gives
+ * them all this colour, replacing any other.
  *
  * Returns `{node, sync}`; call `sync()` when the selection or the flags
- * change (it enables the buttons for what the selection allows).
+ * change.
  */
 export function flagControls() {
   const colour = el('input', {
     type: 'color', class: 'flag-colour', value: flagColour(), list: presetList(),
     title: 'Flag colour',
-    on: { change: (event) => rememberColour(event.target.value) },
+    on: {
+      input: (event) => { rememberColour(event.target.value.toLowerCase()); sync(); },
+      change: (event) => { rememberColour(event.target.value.toLowerCase()); sync(); },
+    },
   });
-  const flag = el('button', {
-    class: 'btn small', type: 'button', text: 'Flag',
-    title: 'Mark the selected features with this colour',
+  const chosen = () => colour.value.toLowerCase();
+  const allFlagged = () => {
+    const ids = selection.ids();
+    const map = flags.map();
+    return ids.length > 0 && ids.every((id) => (map.get(id) || '').toLowerCase() === chosen());
+  };
+  const button = el('button', {
+    class: 'btn small', type: 'button',
     on: { click: async () => {
-      rememberColour(colour.value);
-      flag.disabled = true;
-      await setFlags(selection.ids(), colour.value.toLowerCase());
+      button.disabled = true;
+      if (allFlagged()) {
+        await setFlags(selection.ids(), null);
+      } else {
+        rememberColour(chosen());
+        await setFlags(selection.ids(), chosen());
+      }
       sync();
     } },
   });
-  const unflag = el('button', {
-    class: 'btn small', type: 'button', text: 'Unflag',
-    title: 'Take the flag off the selected features',
-    on: { click: async () => {
-      unflag.disabled = true;
-      await setFlags(selection.ids(), null);
-      sync();
-    } },
-  });
-  const node = el('span', { class: 'flag-controls' }, [colour, flag, unflag]);
+  const node = el('span', { class: 'flag-controls' }, [colour, button]);
 
   function sync() {
     const ids = selection.ids();
-    const map = flags.map();
     node.classList.toggle('hidden', ids.length === 0);
-    flag.disabled = ids.length === 0;
-    unflag.disabled = !ids.some((id) => map.has(id));
     // Another set of controls may have changed the colour.
     if (document.activeElement !== colour) colour.value = flagColour();
+    const unflag = allFlagged();
+    button.textContent = unflag ? 'Unflag' : 'Flag';
+    button.title = unflag ? 'Take the flag off the selected features'
+                          : 'Flag the selected features with this colour';
+    button.disabled = ids.length === 0;
   }
   sync();
   return { node, sync };
