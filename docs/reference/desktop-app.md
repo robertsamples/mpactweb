@@ -33,7 +33,7 @@ The desktop app is no longer developed. Its last release stays available; see
 | Compound details in a separate window | [Details panel](../getting-started/interface.md#the-details-panel) beside every plot |
 | One highlighted feature | Multiple selection, shared by the table and every plot |
 | Per-plot options dialogs | Controls above each plot |
-| NPAtlas hits | NPAtlas plus MS-DIAL MS/MS library search, and filters by taxon, substructure and compound class |
+| NPAtlas hits | NPAtlas plus MS/MS library search, and filters by taxon, substructure and compound class |
 | Fixed axis ranges on m/z vs RT | Ranges fit the data |
 | "Collapse Replicates" checkbox on the ordination | **Points:** Individual Injections or Biological Replicates |
 | | [Flags](../results/index.md#flags) to mark features, saved with the run |

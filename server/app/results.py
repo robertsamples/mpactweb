@@ -313,13 +313,37 @@ class RunResults:
         return self._json('groupsets.json', [])
 
     def params(self):
+        """The run's parameter snapshot, with the database search settings
+        changed since the run (``search_settings()``) in place of its own."""
         path = self.run.root / 'params.json'
+        params = {}
+        if path.exists():
+            try:
+                params = json.loads(path.read_text())
+            except (OSError, json.JSONDecodeError):
+                params = {}
+        params.update(self.search_overrides())
+        return params
+
+    # The settings only the database searches read. They can be changed after
+    # a run, from Feature Info, without running the analysis again.
+    SEARCH_KEYS = ('ppmthresh', 'search_adducts', 'msms_min_fragments',
+                   'msms_min_fragments_analogue')
+
+    @property
+    def search_settings_path(self):
+        return self.run.root / 'search_settings.json'
+
+    def search_overrides(self):
+        """The search settings changed since the run, or {}."""
+        path = self.search_settings_path
         if not path.exists():
             return {}
         try:
-            return json.loads(path.read_text())
+            saved = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, json.JSONDecodeError):
             return {}
+        return {key: saved[key] for key in self.SEARCH_KEYS if key in saved}
 
     def maxval(self):
         """``analysis_params.maxval``: the opacity denominator for

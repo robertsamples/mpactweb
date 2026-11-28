@@ -197,6 +197,8 @@ export const api = {
     return json('POST', `/api/runs/${id}/dbsearch`, {});
   },
   msmsSearch: (id, options) => json('POST', `/api/runs/${id}/msmssearch`, options),
+  searchSettings: (id) => request(`/api/runs/${id}/searchsettings`),
+  setSearchSettings: (id, settings) => json('PUT', `/api/runs/${id}/searchsettings`, settings),
   msms: (id, compound, filter) =>
     request(`/api/runs/${id}/feature/msms?compound=${encodeURIComponent(compound)}`
             + (filter ? `&filter=${encodeURIComponent(JSON.stringify(filter))}` : '')),

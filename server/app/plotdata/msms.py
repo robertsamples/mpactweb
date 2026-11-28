@@ -1,24 +1,29 @@
-"""MS/MS spectral search of a run's fragment spectra against a compiled
-MS-DIAL library (scripts/build_msms_library.py).
+"""MS/MS spectral search of a run's fragment spectra against the compiled
+reference libraries (``app/msmslib.py``, built by
+scripts/build_msms_library.py).
+
+Libraries are per ion mode, and each is either public or for CMS members
+only. A run is searched against every library of its own ion mode that the
+person looking at it may use (``results.msms_access``, set from their role),
+taken together as one. A saved search records exactly which libraries it
+used, so it is only shown to someone who would search the same ones: a
+search with the internal libraries is never shown to anyone without them.
 
 With ``match_precursor`` a library spectrum is a candidate when its precursor
 is within the run's ppm window or ``PRECURSOR_DA``, whichever is wider, and
-is scored by cosine. Without it every
-library spectrum is a candidate: a binned sparse dot product screens them and
-the best are rescored by modified cosine (fragments may also match shifted by
-the precursor difference), which is what finds analogues.
+is scored by cosine. Without it every library spectrum within ``MAX_SHIFT``
+is a candidate: a binned sparse dot product screens them and the best are
+rescored by modified cosine (fragments may also match shifted by the
+precursor difference), which is what finds analogues.
 
 Results are written to ``msms_hits.json`` in the run's output directory.
 """
 
-import gzip
 import json
-import threading
 
 import numpy as np
-import pandas as pd
 
-from .. import config, ions, storage
+from .. import compounds, ions, msmslib, storage
 from ..results import Memo, file_key
 
 TOLERANCE = 0.02        # Da, fragment matching
@@ -30,37 +35,37 @@ TOLERANCE = 0.02        # Da, fragment matching
 # MS-DIAL's own default, and the spectrum still has to match: precursors
 # shifted to masses no true match could have scored no hits at this width.
 PRECURSOR_DA = 0.01
-MIN_MATCHED = 2         # shared peaks for a match to count
-MIN_MATCHED_ANALOG = 4  # without a precursor match
+MIN_MATCHED = 2         # peaks a feature's spectrum needs to be searched
+# Fragments (matched peaks more than PRECURSOR_WINDOW from the precursor, so
+# not the precursor or its isotopes) a match needs, unless a run's search
+# settings say otherwise.
+MIN_FRAGMENTS = 4
+MIN_FRAGMENTS_ANALOGUE = 6
 MAX_SHIFT = 200.0       # Da, analogue precursor difference
 PRECURSOR_WINDOW = 1.5  # Da around the precursor ignored in analogue scoring
 TOP_PEAKS = 50
 RELATIVE_FLOOR = 0.01   # of the base peak
 MAX_RESULTS = 10        # per feature, after de-duplicating by structure
 SCREEN = 60             # analogue candidates rescored per feature
+# Analogue queries screened per sparse product. Each product row can hold an
+# entry for most of a large library, so this bounds the memory one takes.
+SCREEN_CHUNK = 8
 DEFAULT_MIN_SCORE = 0.5
 
 PROTON = 1.007276
 SODIUM = 22.989218
-# Library precursor type -> (molecules, charge, mass added), for the neutral
-# mass behind each entry.
-ADDUCTS = {
-    '[M+H]+': (1, 1, PROTON), '[M+Na]+': (1, 1, SODIUM), '[M+NH4]+': (1, 1, 18.033823),
-    '[M+K]+': (1, 1, 38.963158), '[M]+': (1, 1, -0.000549),
-    '[M-H2O+H]+': (1, 1, PROTON - 18.010565), '[M+H-H2O]+': (1, 1, PROTON - 18.010565),
-    '[M-2H2O+H]+': (1, 1, PROTON - 36.02113), '[M+2H]2+': (1, 2, 2 * PROTON),
-    '[M+3H]3+': (1, 3, 3 * PROTON), '[2M+H]+': (2, 1, PROTON), '[2M+Na]+': (2, 1, SODIUM),
-    '[2M+NH4]+': (2, 1, 18.033823),
-}
 # What a feature's m/z is taken to be, besides the library entry's own ion:
 # the run's database-search forms. This pair is the default, kept with the
 # masses it has always had.
 FEATURE_IONS = (('[M+H]+', PROTON), ('[M+Na]+', SODIUM))
-# The library is built from positive-mode spectra only
-# (scripts/build_msms_library.py), so there is nothing to search a
-# negative-mode run against.
-NEGATIVE_MODE = ('The MS/MS library holds positive-mode spectra only, so a negative-mode '
-                 'run cannot be searched against it.')
+# Shown when there is no library to search a run against.
+MISSING = {
+    'pos': ('no positive-mode MS/MS library is installed on this server; '
+            'run scripts/build_msms_library.py on a positive-mode MSP file'),
+    'neg': ('no negative-mode MS/MS library is installed on this server; '
+            'run scripts/build_msms_library.py on a negative-mode MSP file'),
+}
+RESULTS_FILE = 'msms_hits.json'
 
 
 def feature_ions(params):
@@ -69,10 +74,6 @@ def feature_ions(params):
     if labels == ions.LEGACY_SEARCH:
         return FEATURE_IONS
     return tuple((label, ions.added(label)) for label in labels)
-RESULTS_FILE = 'msms_hits.json'
-
-_LOCK = threading.Lock()
-_LIBRARY = {}
 
 
 def clean_peaks(array):
@@ -101,19 +102,18 @@ def without_precursor(mz, weight, precursor):
     return (mz, weight / norm) if norm > 0 else (mz, weight)
 
 
-def score(qmz, qw, lmz, lw, shift=None):
-    """(cosine, matched peaks), greedy one-to-one; ``shift`` (query precursor
-    minus library precursor) makes it the modified cosine."""
+def _match(qmz, qw, lmz, lw, shift=None):
+    """(cosine, the query peaks matched), greedy one-to-one."""
     close = np.abs(qmz[:, None] - lmz[None, :]) <= TOLERANCE
     if shift is not None and abs(shift) > TOLERANCE:
         close |= np.abs(qmz[:, None] - (lmz[None, :] + shift)) <= TOLERANCE
     qi, li = np.nonzero(close)
     if qi.size == 0:
-        return 0.0, 0
+        return 0.0, []
     products = qw[qi] * lw[li]
     order = np.argsort(-products, kind='stable')
     used_q, used_l = set(), set()
-    total, matched = 0.0, 0
+    total = 0.0
     for k in order:
         a, b = qi[k], li[k]
         if a in used_q or b in used_l:
@@ -121,150 +121,211 @@ def score(qmz, qw, lmz, lw, shift=None):
         used_q.add(a)
         used_l.add(b)
         total += products[k]
-        matched += 1
-    return float(total), matched
+    return float(total), sorted(used_q)
 
 
-class Library:
-    def __init__(self, path, meta_path):
-        data = np.load(path)
-        self.precursor = data['precursor']
-        self.ptr = data['ptr']
-        self.mz = data['mz']
-        self.weight = data['intensity']
-        self.size = len(self.precursor)
-        self.order = np.argsort(self.precursor, kind='stable')
-        self.sorted_precursor = self.precursor[self.order]
-        self.meta_path = meta_path
-        self._meta = None
-        self._matrix = None
-        self._neutral = None
-        stat = path.stat()
-        self.signature = f'{stat.st_size}-{stat.st_mtime_ns}'
-
-    @property
-    def neutral(self):
-        """Neutral mass per entry from its precursor type (NaN if unknown),
-        with a sorted order for windowed lookup."""
-        if self._neutral is None:
-            mass = np.full(self.size, np.nan)
-            types = self.meta['precursortype'].to_numpy()
-            for name, (molecules, charge, added) in ADDUCTS.items():
-                rows = types == name
-                mass[rows] = (self.precursor[rows] * charge - added) / molecules
-            known = np.flatnonzero(np.isfinite(mass))
-            order = known[np.argsort(mass[known], kind='stable')]
-            self._neutral = (mass, order, mass[order])
-        return self._neutral
-
-    def precursor_candidates(self, mz, ppm, feature_ions=FEATURE_IONS):
-        """Entries whose own ion, or whose neutral mass as one of
-        ``feature_ions`` ([M+H]+ or [M+Na]+ by default), is within ``ppm``
-        (and no less than ``PRECURSOR_DA``) of ``mz``."""
-        window = max(mz * ppm / 1e6, PRECURSOR_DA)
-        lo = np.searchsorted(self.sorted_precursor, mz - window, side='left')
-        hi = np.searchsorted(self.sorted_precursor, mz + window, side='right')
-        found = [self.order[lo:hi]]
-        _, order, sorted_mass = self.neutral
-        for _, added in feature_ions:
-            target = mz - added
-            lo = np.searchsorted(sorted_mass, target - window, side='left')
-            hi = np.searchsorted(sorted_mass, target + window, side='right')
-            found.append(order[lo:hi])
-        return np.unique(np.concatenate(found))
-
-    def relation(self, index, mz, feature_ions=FEATURE_IONS):
-        """(label, Δm/z) for how ``mz`` matches entry ``index``: its own ion
-        (label None) or the closest of ``feature_ions``."""
-        options = [(None, mz - float(self.precursor[index]))]
-        neutral = self.neutral[0][index]
-        if np.isfinite(neutral):
-            options += [(label, mz - added - float(neutral)) for label, added in feature_ions]
-        return min(options, key=lambda option: abs(option[1]))
-
-    def peaks(self, index):
-        start, stop = self.ptr[index], self.ptr[index + 1]
-        return self.mz[start:stop], self.weight[start:stop]
-
-    @property
-    def meta(self):
-        if self._meta is None:
-            with gzip.open(self.meta_path, 'rt', encoding='utf-8') as handle:
-                self._meta = pd.read_csv(handle, sep='\t', dtype=str, quoting=3).fillna('')
-            self._meta['block'] = self._meta['inchikey'].str.split('-').str[0]
-        return self._meta
-
-    @property
-    def matrix(self):
-        """spectra x m/z bins, for the analogue screen."""
-        if self._matrix is None:
-            from scipy import sparse
-            bins = np.floor(self.mz / TOLERANCE).astype(np.int64)
-            rows = np.repeat(np.arange(self.size), np.diff(self.ptr))
-            self._matrix = sparse.csr_matrix(
-                (self.weight.astype(np.float32), (rows, bins)),
-                shape=(self.size, int(bins.max()) + 2)).T.tocsr()
-        return self._matrix
+def score(qmz, qw, lmz, lw, shift=None):
+    """(cosine, matched peaks), greedy one-to-one; ``shift`` (query precursor
+    minus library precursor) makes it the modified cosine."""
+    total, used = _match(qmz, qw, lmz, lw, shift)
+    return total, len(used)
 
 
-def available():
-    return config.MSMS_LIBRARY_PATH.exists() and config.MSMS_META_PATH.exists()
+# --- which libraries -------------------------------------------------------
+
+def mode_of(results):
+    """The ion mode of a run, which picks the libraries it is searched against."""
+    return ions.run_mode(results.params())
 
 
-def library():
-    path = config.MSMS_LIBRARY_PATH
-    if not available():
-        raise FileNotFoundError('the MS/MS library is not installed on this server; '
-                                'run scripts/build_msms_library.py')
-    key = (str(path), path.stat().st_mtime_ns)
-    with _LOCK:
-        cached = _LIBRARY.get(key)
-        if cached is None:
-            _LIBRARY.clear()
-            cached = _LIBRARY[key] = Library(path, config.MSMS_META_PATH)
-    return cached
+def access_of(results):
+    """``cms`` when the person looking at the run may use the internal
+    libraries, else ``public``."""
+    return 'cms' if getattr(results, 'msms_access', 'public') == 'cms' else 'public'
 
+
+def library_set(results):
+    return msmslib.library_set(mode_of(results), access_of(results))
+
+
+def available(mode=None, access='public'):
+    """Whether there is a library for ``mode`` (any mode when None) that
+    ``access`` may search."""
+    modes = ions.MODES if mode is None else (mode,)
+    return any(msmslib.library_set(each, access) for each in modes)
+
+
+def installed_modes(access='public'):
+    return [mode for mode in ions.MODES if msmslib.library_set(mode, access)]
+
+
+def signature(results):
+    """Identifies the libraries a search of this run would use, for cache keys."""
+    return library_set(results).signature
+
+
+def relation(libset, index, mz, feature_ions=FEATURE_IONS):
+    """(label, Δm/z) for how ``mz`` matches spectrum ``index``: its own ion
+    (label None) or the closest of ``feature_ions``."""
+    options = [(None, mz - libset.precursor_at(index))]
+    neutral = libset.neutral_at(index)
+    if np.isfinite(neutral):
+        options += [(label, mz - added - neutral) for label, added in feature_ions]
+    return min(options, key=lambda option: abs(option[1]))
+
+
+# --- searching ---------------------------------------------------------------
 
 def _screen(lib, queries, min_score):
-    """{query position: candidate library indices} by binned dot product."""
+    """{query position: candidate indices in ``lib``} by binned dot product,
+    among the spectra within ``MAX_SHIFT`` of the query's precursor."""
     from scipy import sparse
     matrix = lib.matrix                  # bins x spectra
     width = matrix.shape[0]
     out = {}
-    chunk = 24
-    for start in range(0, len(queries), chunk):
-        block = queries[start:start + chunk]
+    for start in range(0, len(queries), SCREEN_CHUNK):
+        block = queries[start:start + SCREEN_CHUNK]
         rows, cols, vals = [], [], []
-        for row, (_, mz, weight) in enumerate(block):
-            bins = np.floor(mz / TOLERANCE).astype(np.int64)
+        for row, (mz, weight, _) in enumerate(block):
+            bins = np.floor(mz / lib.bin_width).astype(np.int64)
             for offset in (-1, 0, 1):
                 spread = bins + offset
                 keep = (spread >= 0) & (spread < width)
                 rows.append(np.full(int(keep.sum()), row))
                 cols.append(spread[keep])
                 vals.append(weight[keep])
-        q = sparse.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
+        q = sparse.csr_matrix((np.concatenate(vals).astype(np.float32),
+                               (np.concatenate(rows), np.concatenate(cols))),
                               shape=(len(block), width))
         product = (q @ matrix).tocsr()
-        for row in range(len(block)):
+        for row, (_, _, precursor) in enumerate(block):
             lo, hi = product.indptr[row], product.indptr[row + 1]
             values, indices = product.data[lo:hi], product.indices[lo:hi]
-            keep = values >= min_score * 0.5
+            first, last = lib.window(precursor - MAX_SHIFT, precursor + MAX_SHIFT)
+            keep = (values >= min_score * 0.5) & (indices >= first) & (indices < last)
             values, indices = values[keep], indices[keep]
             if values.size > SCREEN:
                 top = np.argpartition(-values, SCREEN)[:SCREEN]
-                indices = indices[top]
-            out[start + row] = indices
+                values, indices = values[top], indices[top]
+            out[start + row] = (indices.astype(np.int64), values)
+        del product
     return out
+
+
+def _gather(lib, local):
+    """The peaks of spectra ``local`` (indices in ``lib``), flat:
+    ``(mz, weight, owner)`` where ``owner`` is each peak's position in
+    ``local``. One read of the mapped arrays rather than one per spectrum."""
+    starts = np.asarray(lib.ptr[local], dtype=np.int64)
+    lengths = np.asarray(lib.ptr[local + 1], dtype=np.int64) - starts
+    total = int(lengths.sum())
+    owner = np.repeat(np.arange(len(local)), lengths)
+    flat = np.repeat(starts - np.concatenate([[0], np.cumsum(lengths)[:-1]]), lengths) \
+        + np.arange(total)
+    return (np.asarray(lib.mz[flat], dtype=np.float64),
+            np.asarray(lib.weight[flat], dtype=np.float64), owner)
+
+
+def _bounds(qmz, qw, lmz, lw, owner, count, shift=None):
+    """Per spectrum: an upper bound on its cosine with the query, and on the
+    peaks it can match. The bound sums the products of every pair of peaks
+    within the tolerance, of which ``score`` keeps only a one-to-one subset,
+    so no spectrum it rules out could have scored higher. ``qmz`` ascending;
+    ``shift`` per spectrum, for the modified cosine."""
+    cumulative = np.concatenate([[0.0], np.cumsum(qw)])
+    slack = TOLERANCE + 1e-9
+
+    def near(mz):
+        lo = np.searchsorted(qmz, mz - slack, side='left')
+        hi = np.searchsorted(qmz, mz + slack, side='right')
+        return cumulative[hi] - cumulative[lo], hi > lo
+    total, close = near(lmz)
+    if shift is not None:
+        shifted, close_shifted = near(lmz + shift[owner])
+        total = total + shifted
+        close = close | close_shifted
+    upper = np.bincount(owner, weights=lw * total, minlength=count)
+    matched = np.bincount(owner, weights=close, minlength=count)
+    return upper, matched
+
+
+def _score_candidates(libset, candidates, mz, weight, precursor, min_score, needed, analogue):
+    """``[(global index, cosine, matched)]`` for the candidates meeting
+    ``min_score`` and matching ``needed`` fragments: peaks away from the
+    feature's precursor, so a precursor and its isotope alone never make a
+    match. (An analogue search has taken the precursor out already.)"""
+    fragment = np.abs(mz - precursor) > PRECURSOR_WINDOW
+    out = []
+    candidates = np.sort(np.asarray(candidates, dtype=np.int64))
+    for lib, offset in zip(libset.libraries, libset.offsets):
+        lo, hi = np.searchsorted(candidates, [offset, offset + lib.size])
+        local = candidates[lo:hi] - offset
+        if not local.size:
+            continue
+        shift = None
+        if analogue:
+            library_precursor = np.asarray(lib.precursor[local], dtype=np.float64)
+            shift = precursor - library_precursor
+            keep = np.abs(shift) <= MAX_SHIFT
+            local, shift, library_precursor = local[keep], shift[keep], library_precursor[keep]
+            if not local.size:
+                continue
+        lmz, lw, owner = _gather(lib, local)
+        if analogue:
+            # Each spectrum less the peaks around its own precursor, renormalised.
+            keep = np.abs(lmz - library_precursor[owner]) > PRECURSOR_WINDOW
+            lmz, lw, owner = lmz[keep], lw[keep], owner[keep]
+            norms = np.sqrt(np.bincount(owner, weights=lw ** 2, minlength=local.size))
+            lw = lw / np.where(norms > 0, norms, 1.0)[owner]
+        upper, matched = _bounds(mz, weight, lmz, lw, owner, local.size, shift)
+        promising = np.flatnonzero((upper >= min_score) & (matched >= needed))
+        if not promising.size:
+            continue
+        bounds = np.concatenate([[0], np.cumsum(np.bincount(owner, minlength=local.size))])
+        for k in promising:
+            start, stop = bounds[k], bounds[k + 1]
+            value, used = _match(mz, weight, lmz[start:stop], lw[start:stop],
+                                 None if shift is None else float(shift[k]))
+            if value >= min_score and int(fragment[used].sum()) >= needed:
+                out.append((int(local[k]) + offset, value, len(used)))
+    return out
+
+
+def _screen_set(libset, queries, min_score):
+    """{query position: global indices}, the ``SCREEN`` best across libraries."""
+    merged = {i: ([], []) for i in range(len(queries))}
+    for lib, offset in zip(libset.libraries, libset.offsets):
+        for i, (indices, values) in _screen(lib, queries, min_score).items():
+            merged[i][0].append(indices + offset)
+            merged[i][1].append(values)
+    out = {}
+    for i, (indices, values) in merged.items():
+        indices = np.concatenate(indices) if indices else np.empty(0, dtype=np.int64)
+        values = np.concatenate(values) if values else np.empty(0)
+        if values.size > SCREEN:
+            indices = indices[np.argpartition(-values, SCREEN)[:SCREEN]]
+        out[i] = indices
+    return out
+
+
+def min_fragments(params, match_precursor=True):
+    """Fragments a match needs, from a run's search settings."""
+    key, default = (('msms_min_fragments', MIN_FRAGMENTS) if match_precursor
+                    else ('msms_min_fragments_analogue', MIN_FRAGMENTS_ANALOGUE))
+    try:
+        return max(1, int(params.get(key, default)))
+    except (TypeError, ValueError):
+        return default
 
 
 def search(results, fragdb, min_score=DEFAULT_MIN_SCORE, match_precursor=True):
     """Search every filtered feature that has a spectrum; write and return
     the results."""
     params = results.params()
-    if ions.run_mode(params) == 'neg':
-        raise ValueError(NEGATIVE_MODE)
-    lib = library()
+    mode = ions.run_mode(params)
+    libset = library_set(results)
+    if not libset:
+        raise FileNotFoundError(MISSING[mode])
     ppm = float(params.get('ppmthresh', 10))
     min_score = float(min_score)
     taken_as = feature_ions(params)
@@ -291,44 +352,40 @@ def search(results, fragdb, min_score=DEFAULT_MIN_SCORE, match_precursor=True):
             continue
         queries.append((compound, mz, weight, precursor))
 
-    blocks = lib.meta['block'].to_numpy()
     if match_precursor:
-        candidates = {i: lib.precursor_candidates(precursor, ppm, taken_as)
+        candidates = {i: libset.candidates(precursor, max(precursor * ppm / 1e6, PRECURSOR_DA),
+                                           taken_as)
                       for i, (_, _, _, precursor) in enumerate(queries)}
     else:
-        candidates = _screen(lib, [(c, m, w) for c, m, w, _ in queries], min_score)
+        candidates = _screen_set(libset, [(m, w, p) for _, m, w, p in queries], min_score)
 
     hits = {}
-    needed = MIN_MATCHED if match_precursor else MIN_MATCHED_ANALOG
+    needed = min_fragments(params, match_precursor)
     for i, (compound, mz, weight, precursor) in enumerate(queries):
         found = {}
         if not match_precursor:
             mz, weight = without_precursor(mz, weight, precursor)
-            if mz.size < needed:
-                hits[compound] = []
-                continue
-        for index in candidates.get(i, ()):
-            lmz, lw = lib.peaks(index)
-            if match_precursor:
-                shift = None
-            else:
-                shift = precursor - lib.precursor[index]
-                if abs(shift) > MAX_SHIFT:
-                    continue
-                lmz, lw = without_precursor(lmz, lw, lib.precursor[index])
-            value, matched = score(mz, weight, lmz, lw, shift)
-            if value < min_score or matched < needed:
-                continue
-            key = blocks[index] or f'#{index}'
+        if np.count_nonzero(np.abs(mz - precursor) > PRECURSOR_WINDOW) < needed:
+            hits[compound] = []
+            continue
+        scored = _score_candidates(libset, candidates.get(i, ()), mz, weight, precursor,
+                                   min_score, needed, analogue=not match_precursor)
+        for index, value, matched in scored:
+            structure = libset.structure_at(index)
+            key = structure if structure >= 0 else f'#{index}'
+            value = round(value, 4)
+            # Candidates come in index order, so of tied spectra of one
+            # structure the first is kept, and ties sort the same every time.
             if key not in found or value > found[key][1]:
-                found[key] = (int(index), round(value, 4), matched)
-        hits[compound] = sorted(found.values(), key=lambda hit: -hit[1])[:MAX_RESULTS]
+                found[key] = (index, value, matched)
+        hits[compound] = sorted(found.values(), key=lambda hit: (-hit[1], hit[0]))[:MAX_RESULTS]
 
     # Where the features went, so a short hit list can be read for what it
     # is: most features have no spectrum to search, and many of the rest
     # have no library compound at their mass.
-    record = {'library': lib.signature, 'min_score': min_score,
-              'match_precursor': bool(match_precursor), 'ppm': ppm,
+    record = {'library': libset.signature, 'libraries': libset.labels, 'mode': mode,
+              'min_score': min_score, 'match_precursor': bool(match_precursor), 'ppm': ppm,
+              'min_fragments': needed,
               'features': len(compounds), 'searched': len(queries),
               'with_candidates': (sum(1 for found in candidates.values() if len(found))
                                   if match_precursor else None),
@@ -339,13 +396,19 @@ def search(results, fragdb, min_score=DEFAULT_MIN_SCORE, match_precursor=True):
     return record
 
 
+# --- reading a saved search -------------------------------------------------
+
 _STORED = Memo(limit=16)
 
 
 def stored(results):
-    """The run's saved search, or None if there is none for this library."""
+    """The run's saved search, or None if there is none for the libraries
+    this viewer would search the run against."""
     path = results.outputdir / RESULTS_FILE
-    if not path.exists() or not available():
+    if not path.exists():
+        return None
+    libset = library_set(results)
+    if not libset:
         return None
 
     def read():
@@ -359,9 +422,9 @@ def stored(results):
         record = _STORED.get(file_key(path), read)
     except OSError:
         return None
-    if record is None:
+    if record is None or record.get('library') != libset.signature:
         return None
-    return record if record.get('library') == library().signature else None
+    return record
 
 
 def counts(results):
@@ -372,37 +435,60 @@ def counts(results):
     return {compound: len(found) for compound, found in record['hits'].items()}
 
 
+def _add_organisms(libset, found):
+    """Each match's referenced organism, from its structure (InChIKey
+    skeleton) in the compound database, as mass matches show theirs."""
+    for match in found:
+        match.update(kingdom='', genus='', origin_species='', organisms=0)
+    db = compounds.open_or_none() if found else None
+    if db is None:
+        return
+    hashes = libset.structures([match['index'] for match in found])
+    known = db.organisms_for_structures(hashes)
+    for match, value in zip(found, hashes):
+        if int(value) not in known:
+            continue
+        (kingdom, genus, species), count = known[int(value)]
+        match.update(kingdom=kingdom, genus=genus, organisms=count,
+                     origin_species=species[len(genus):].strip()
+                     if genus and species.startswith(genus) else species)
+
+
 def matches(results, compound, precursor):
     record = stored(results)
     if record is None:
         return {'searched': False, 'matches': []}
-    lib = library()
-    meta = lib.meta
+    libset = library_set(results)
     taken_as = feature_ions(results.params())
+    found = record['hits'].get(str(compound), [])
+    rows = libset.rows(index for index, _, _ in found)
     out = []
-    for index, value, matched in record['hits'].get(str(compound), []):
-        row = meta.iloc[index]
-        peak_mz, weight = lib.peaks(index)
+    for index, value, matched in found:
+        row = rows.get(index, {})
+        peak_mz, weight = libset.peaks(index)
         relative = weight.astype(float) ** 2
+        library_precursor = libset.precursor_at(index)
         if precursor is None:
             ion, delta = None, None
         elif record['match_precursor']:
-            ion, delta = lib.relation(index, float(precursor), taken_as)
+            ion, delta = relation(libset, index, float(precursor), taken_as)
         else:
-            ion, delta = None, float(precursor) - float(lib.precursor[index])
+            ion, delta = None, float(precursor) - library_precursor
         relative = 100 * relative / relative.max() if relative.size else relative
         out.append({
             'index': int(index),
             'peak_mz': [round(float(v), 5) for v in peak_mz],
             'peak_intensity': [round(float(v), 2) for v in relative],
-            'name': row['name'], 'score': value, 'matched': matched,
-            'precursor_mz': float(lib.precursor[index]),
+            'name': row.get('name', ''), 'score': value, 'matched': matched,
+            'precursor_mz': library_precursor,
             'delta_mz': delta, 'feature_ion': ion,
-            'precursortype': row['precursortype'], 'formula': row['formula'],
-            'ontology': row['ontology'], 'inchikey': row['inchikey'],
-            'smiles': row['smiles'], 'collisionenergy': row['collisionenergy'],
+            'precursortype': row.get('precursortype', ''), 'formula': row.get('formula', ''),
+            'ontology': row.get('ontology', ''), 'inchikey': row.get('inchikey', ''),
+            'smiles': row.get('smiles', ''), 'collisionenergy': row.get('collisionenergy', ''),
+            'source': row.get('source', ''), 'library': row.get('library', ''),
         })
+    _add_organisms(libset, out)
     out.sort(key=lambda match: -match['score'])
     return {'searched': True, 'min_score': record['min_score'],
-            'match_precursor': record['match_precursor'],
+            'match_precursor': record['match_precursor'], 'libraries': record.get('libraries'),
             'has_spectrum': str(compound) in record['hits'], 'matches': out}

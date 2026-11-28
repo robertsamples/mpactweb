@@ -13,12 +13,12 @@ With all of them off, a run uses the published pipeline unchanged.
 ## Ion mode
 
 Set **Ion mode** to Positive or Negative to match the data. It is used by the
-adduct filter and by the [database search](analysis-settings.md#database-search).
+adduct filter and by the [database search](../results/feature-info.md#search-settings).
 If the selected peak table or fragment file states its polarity and it differs
 from the setting, a notice offers to switch.
 
-Negative mode is beta. The MS/MS library holds positive-mode spectra only, so
-the MS/MS library search is not available for a negative-mode run.
+Negative mode is beta. A negative-mode run's MS/MS library search uses the
+negative-mode reference libraries.
 
 <figure markdown="span">
   ![Filtering Settings with the default values](../images/filtering-settings.png)

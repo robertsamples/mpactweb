@@ -22,12 +22,13 @@ memory. Allow one concurrent job per 2 cores and 4 GB.
 | Variable | Default | Purpose |
 |---|---|---|
 | `MPACT_REFERENCE_DIR` | `server/data` | Directory for the files below |
-| `MPACT_NPATLAS_PATH` | `<reference>/npatlas.tsv` | Natural Products Atlas table |
-| `MPACT_NPATLAS_SUPPLEMENTAL_PATH` | `server/data/npatlas_supplemental.tsv` | Extra compounds searched with NPAtlas (SIDERITE siderophores, a lab compound list) |
-| `MPACT_TAXONOMY_PATH` | `server/data/npatlas_taxonomy.tsv` | Genus lineages for the taxon filter |
+| `MPACT_COMPOUNDS_DIR` | `<reference>/compounds` | Compiled MS1 compound database |
+| `MPACT_NPATLAS_PATH` | `<reference>/npatlas.tsv` | Natural Products Atlas table, read when building the database |
+| `MPACT_NPATLAS_SUPPLEMENTAL_PATH` | `server/data/npatlas_supplemental.tsv` | Extra compounds built into the database (SIDERITE siderophores, a lab compound list) |
+| `MPACT_TAXONOMY_PATH` | `server/data/npatlas_taxonomy.tsv` | Genus lineages for NPAtlas organisms, read when building the database |
 | `MPACT_SIDERITE_KEYS_PATH` | `server/data/siderite_inchikeys.txt` | Structures for the siderophore filter |
-| `MPACT_MSMS_LIBRARY_PATH` | `<reference>/msdial_msms.npz` | Compiled MS/MS library |
-| `MPACT_MSMS_META_PATH` | `<reference>/msdial_msms_meta.tsv.gz` | MS/MS library names and structures |
+| `MPACT_MSMS_DIR` | `<reference>/msms` | Compiled MS/MS libraries, one directory each |
+| `MPACT_ROLE_WITHOUT_ACCOUNTS` | `internal` | Without email accounts, everyone's role; `cms` also searches the internal MS/MS libraries |
 
 ## Performance
 
@@ -38,7 +39,7 @@ memory. Allow one concurrent job per 2 cores and 4 GB.
 | `MPACT_CSV_CACHE_MB` | `256` | Memory for parsed output tables |
 | `MPACT_PLOT_CACHE_MB` | `64` | Memory for finished plots, so reopening a tab is instant |
 | `MPACT_FRAGDB_CACHE_ENTRIES` | `6` | Parsed fragment databases kept in memory |
-| `MPACT_PREWARM` | `true` | Parse NPAtlas structures at startup so the first substructure search is fast |
+| `MPACT_PREWARM` | `true` | Open the compound database at startup |
 
 ## Security and networking
 

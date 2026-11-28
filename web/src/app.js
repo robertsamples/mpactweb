@@ -125,7 +125,8 @@ function showSignedIn(auth) {
     class: 'signed-in', text: label,
     title: auth.role === 'external'
       ? 'Outside account: your own uploads and the public demo, within a storage quota'
-      : auth.role === 'internal' ? 'Internal account' : '',
+      : auth.role === 'internal' ? 'Internal account'
+        : auth.role === 'cms' ? 'CMS member' : '',
   }), $('#run-chip'));
   host.append(el('button', {
     class: 'btn small', type: 'button', text: 'Sign out',

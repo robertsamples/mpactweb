@@ -1,11 +1,12 @@
 /* The Admin page: who has signed up, from where (by email domain), and what
- * each account is -- internal (sees the class datasets, no quota), external,
- * or blocked. Shown only to the addresses in MPACT_ADMIN_EMAILS. */
+ * each account is -- a CMS member (internal, and the MS/MS search also uses
+ * the internal libraries), internal (sees the class datasets, no quota),
+ * external, or blocked. Shown only to the addresses in MPACT_ADMIN_EMAILS. */
 
 import { api } from '../api.js';
 import { bytes, clear, el, timeAgo, toast } from '../util.js';
 
-const ROLE_LABEL = { internal: 'Internal', external: 'External', blocked: 'Blocked' };
+const ROLE_LABEL = { cms: 'CMS member', internal: 'Internal', external: 'External', blocked: 'Blocked' };
 
 export function buildAdminView() {
   const node = el('div', { class: 'admin-view' });
@@ -41,6 +42,7 @@ export function buildAdminView() {
       el('h3', { text: 'Overview' }),
       el('div', { class: 'stat-row' }, [
         stat('Accounts', users.length),
+        stat('CMS members', count((u) => u.role === 'cms')),
         stat('Internal', count((u) => u.role === 'internal')),
         stat('External', count((u) => u.role === 'external')),
         stat('Waiting for approval', count((u) => u.status === 'pending')),
@@ -91,7 +93,7 @@ export function buildAdminView() {
       }, [
         el('option', { value: 'auto', text: `Automatic (${ROLE_LABEL[user.automatic_role]})`,
                        selected: !user.role_override }),
-        ...['internal', 'external', 'blocked'].map((role) => el('option', {
+        ...['cms', 'internal', 'external', 'blocked'].map((role) => el('option', {
           value: role, text: ROLE_LABEL[role], selected: user.role_override === role })),
       ]);
       if (user.admin) select.disabled = true;

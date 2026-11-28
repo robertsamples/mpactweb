@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from .. import config, ions, plotdata, storage
 from .. import results as resultstore
-from ..core import csvcache, dbsearch, getfragdb
+from ..core import csvcache, getfragdb
 from ..deps import get_results, get_run
 from ..plotdata import analogues as analoguedata
 from ..plotdata import feature as featuredata
@@ -21,7 +21,7 @@ from ..plotdata import formula as formuladata
 from ..plotdata import hits as hitdata
 from ..plotdata import msms as msmsdata
 from ..results import Memo, RunResults
-from ..schemas import FlagUpdate
+from ..schemas import FlagUpdate, SearchSettings
 
 
 def _json_default(value):
@@ -143,6 +143,9 @@ def feature_table(options: dict | None = None, run=Depends(get_run),
     try:
         table = featuredata.feature_table(results, options, ms2_ids=ms2, ms2_stamp=stamp)
         table['has_fragments'] = fragpath is not None
+        # The MS/MS libraries this viewer's search of the run would use.
+        table['msms_libraries'] = msmsdata.library_set(results).labels
+        table['msms_available'] = bool(table['msms_libraries'])
         return json_response(table)
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -217,6 +220,46 @@ def set_flags(payload: FlagUpdate, results: RunResults = Depends(get_results)):
         else:
             path.unlink(missing_ok=True)
     return {'flags': flags}
+
+
+def _search_settings(results):
+    params = results.params()
+    mode = ions.run_mode(params)
+    return {
+        'settings': {'ppmthresh': params.get('ppmthresh', 10),
+                     'search_adducts': ions.run_ions(params),
+                     'msms_min_fragments': msmsdata.min_fragments(params, True),
+                     'msms_min_fragments_analogue': msmsdata.min_fragments(params, False)},
+        'changed': bool(results.search_overrides()),
+        'mode': mode, 'forms': ions.catalogue()[mode],
+    }
+
+
+@router.get('/searchsettings')
+def get_search_settings(results: RunResults = Depends(get_results)):
+    """The run's database search settings, as Feature Info's settings
+    dialog edits them, with the ion forms its mode offers."""
+    return _search_settings(results)
+
+
+@router.put('/searchsettings')
+def put_search_settings(settings: SearchSettings, results: RunResults = Depends(get_results)):
+    """Change the run's search settings without running the analysis again.
+    The searches must be run again to use them."""
+    mode = ions.run_mode(results.params())
+    wrong = [label for label in settings.search_adducts if ions.mode_of(label) != mode]
+    if wrong:
+        raise HTTPException(status_code=422,
+                            detail=f'not {ions.MODE_NAMES[mode].lower()}-mode forms: {", ".join(wrong)}')
+    # The other mode's forms are kept as they were, as the setup form keeps
+    # one list for both.
+    other = [label for label in (results.params().get('search_adducts') or [])
+             if ions.known(label) and ions.mode_of(label) != mode]
+    saved = {'ppmthresh': settings.ppmthresh, 'search_adducts': other + settings.search_adducts,
+             'msms_min_fragments': settings.msms_min_fragments,
+             'msms_min_fragments_analogue': settings.msms_min_fragments_analogue}
+    storage.write_text_atomic(results.search_settings_path, json.dumps(saved, indent=2))
+    return _search_settings(results)
 
 
 @router.get('/taxa')
@@ -364,7 +407,7 @@ def feature_matches(compound: str = CompoundParam,
                     filter: str = Query('', max_length=4000),
                     run=Depends(get_run),
                     results: RunResults = Depends(get_results)):
-    """NPAtlas mass matches for one feature, within the run's ppm window.
+    """Compound database mass matches for one feature, within the run's ppm window.
     ``filter`` is an optional JSON hit-filter spec; each match then carries
     ``passes``.
 
@@ -382,15 +425,15 @@ def feature_matches(compound: str = CompoundParam,
     if mass is None:
         raise HTTPException(status_code=422, detail=f'{compound} has no m/z')
     try:
-        atlas = featuredata.atlas_for(params)
+        matches = featuredata.matches_for_mass(params, mass, params.get('ppmthresh', 10))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    matches = featuredata.matches_for_mass(atlas, mass, params.get('ppmthresh', 10),
-                                           ions.run_ions(params))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     for match in matches:
         match['compound_smiles'] = hitdata.canonical_smiles(match.get('compound_smiles'))
     try:
-        matches = hitdata.annotate_matches(params, matches, spec)
+        matches = hitdata.annotate_matches(params, matches, hitdata.for_source(spec, 'ms1'))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     pattern = _feature_pattern(run, compound)
@@ -404,10 +447,6 @@ def feature_matches(compound: str = CompoundParam,
         'mz': mass,
         'fragments': fragments,
         'ppm_threshold': params.get('ppmthresh', 10),
-        'kingdom': params.get('kingdom', ''),
-        'genus': params.get('genus', ''),
-        'taxon_level': params.get('taxon_level', ''),
-        'taxon': params.get('taxon', ''),
         'ions': ions.run_ions(params),
         'fields': [{'key': key, 'label': label} for key, label in featuredata.ATLAS_FIELDS],
         'matches': matches,
@@ -416,48 +455,36 @@ def feature_matches(compound: str = CompoundParam,
 
 @router.post('/dbsearch')
 def run_database_search(results: RunResults = Depends(get_results)):
-    """Search every filtered feature against NPAtlas and store the hit counts.
+    """Search every filtered feature against the compound database (COCONUT,
+    NPAtlas and the supplemental table) and store the hit counts.
 
-    Calls the vendored ``dbsearch.search_npatlas`` unmodified -- the same
-    function ``MainWindow.fulldbsearch`` calls -- which writes a ``hits``
-    column back into ``iondict.csv``. That is what fills the feature table's
-    Hits column, exactly as opening the desktop's Feature Info tab does.
-
-    That function is written around NPAtlas's two positive-ion columns. A
-    run searching any other set of ion forms (negative mode, or a different
-    choice of adducts) goes through ``featuredata.search_atlas``, which
-    counts and writes the same way for the forms given.
+    Writes a ``hits`` column back into ``iondict.csv``, as the desktop's
+    ``dbsearch.search_npatlas`` does for NPAtlas alone. That is what fills
+    the feature table's Hits column, as opening the desktop's Feature Info
+    tab does.
 
     Kept as an explicit action rather than run automatically at the end of
-    every analysis: it costs seconds per run, needs a ~33MB reference table
-    loaded, and plenty of runs never need it.
+    every analysis: plenty of runs never need it.
     """
     params = results.params()
     try:
-        atlas = featuredata.atlas_for(params)
+        ref = hitdata.reference(params)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # The search rewrites iondict.csv in place. Held exclusively so that a
     # second search of the same run (the automatic one on first opening
     # Feature Info and a click on the button can overlap) queues behind this
     # one instead of interleaving two writes of the same file, and so that a
     # table refresh waits for the rewrite rather than parsing half of it.
-    labels = tuple(ions.run_ions(params))
+    labels = list(ref.ions)
     ppm = float(params.get('ppmthresh', 10))
     with resultstore.exclusive(results.iondict_path):
         try:
-            if labels == ions.LEGACY_SEARCH:
-                hitdb, _ = dbsearch.search_npatlas(results.outputdir, results.stem, atlas, ppm)
-                searched = len(hitdb)
-                matched = sum(1 for frame in hitdb.values() if len(frame))
-            else:
-                searched, matched = featuredata.search_atlas(
-                    results.outputdir, results.stem, atlas, ppm, labels)
+            searched, matched = featuredata.search_atlas(results.outputdir, results.stem, ref, ppm)
         finally:
-            # The vendored search memoises its reads by path alone and only
-            # drops them on success; after a failure the next search would
-            # start from the stale copies.
             csvcache.invalidate()
     # iondict.csv changed on disk; the results cache is mtime-keyed, so the
     # next read picks it up without an explicit invalidation.
@@ -466,10 +493,6 @@ def run_database_search(results: RunResults = Depends(get_results)):
         'matched': matched,
         'ions': list(labels),
         'ppm_threshold': params.get('ppmthresh', 10),
-        'kingdom': params.get('kingdom', ''),
-        'genus': params.get('genus', ''),
-        'taxon_level': params.get('taxon_level', ''),
-        'taxon': params.get('taxon', ''),
     }
 
 
@@ -477,7 +500,8 @@ def run_database_search(results: RunResults = Depends(get_results)):
 def run_msms_search(options: dict | None = None, run=Depends(get_run),
                     results: RunResults = Depends(get_results)):
     """MS/MS search of every filtered feature's spectrum against the
-    MS-DIAL library. ``min_score`` (cosine) and ``match_precursor``."""
+    reference libraries for the run's ion mode that the caller may use.
+    ``min_score`` (cosine) and ``match_precursor``."""
     options = options or {}
     fragpath = _fragment_path(run)
     if fragpath is None:
@@ -500,7 +524,8 @@ def run_msms_search(options: dict | None = None, run=Depends(get_run),
     return {'searched': record['searched'], 'features': record['features'],
             'with_candidates': record['with_candidates'],
             'matched': sum(1 for found in record['hits'].values() if found),
-            'min_score': record['min_score'], 'match_precursor': record['match_precursor']}
+            'min_score': record['min_score'], 'match_precursor': record['match_precursor'],
+            'libraries': record['libraries']}
 
 
 @router.get('/feature/msms')
@@ -518,7 +543,8 @@ def feature_msms(compound: str = CompoundParam,
     try:
         spec = hitdata.normalise(json.loads(filter)) if filter else None
         payload = msmsdata.matches(results, compound, mass)
-        hitdata.annotate_library_matches(payload['matches'], spec)
+        hitdata.annotate_library_matches(results, payload['matches'],
+                                         hitdata.for_source(spec, 'ms2'))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:

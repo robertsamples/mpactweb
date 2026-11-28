@@ -288,7 +288,7 @@ def test_an_admin_sees_signups_by_domain_and_can_change_roles(server):
     sign_in(visitor, server.outbox, 'visitor@gmail.com')
     sign_in(server(), server.outbox, 'student@smith.edu')
     admin = server()
-    assert sign_in(admin, server.outbox, ADMIN)['role'] == 'internal'
+    assert sign_in(admin, server.outbox, ADMIN)['role'] == 'cms'
     assert admin.get('/api/auth/status').json()['admin'] is True
 
     body = admin.get('/api/admin/users').json()
@@ -317,6 +317,51 @@ def test_an_admin_sees_signups_by_domain_and_can_change_roles(server):
 
     assert admin.post('/api/admin/users', json={'email': ADMIN, 'role': 'blocked'}).status_code == 422
     assert admin.post('/api/admin/users', json={'email': 'nobody@x.org', 'role': 'internal'}).status_code == 404
+
+
+def test_a_cms_member_is_internal_and_also_searches_the_internal_libraries(server, tmp_path):
+    from app import accounts, deps, msmslib
+    source = tmp_path / 'internal.msp'
+    source.write_text('NAME: Zeta\nPRECURSORMZ: 420.2\nPRECURSORTYPE: [M+H]+\n'
+                      'IONMODE: Positive\nNum Peaks: 3\n90\t30\n140\t100\n175\t45\n')
+    msmslib.build(source, tmp_path / 'msms', 'internal_pos', access='cms', log=lambda *_: None)
+    env = {'MPACT_MSMS_DIR': str(tmp_path / 'msms')}
+
+    member = server(**env)
+    assert sign_in(member, server.outbox, 'chemist@smith.edu')['role'] == 'internal'
+    health = member.get('/api/health').json()
+    assert health['msms'] is False and health['msms_modes'] == []
+
+    admin = server(**env)
+    sign_in(admin, server.outbox, ADMIN)
+    changed = admin.post('/api/admin/users', json={'email': 'chemist@smith.edu', 'role': 'cms'})
+    assert changed.status_code == 200 and changed.json()['role'] == 'cms'
+    assert member.get('/api/auth/status').json()['role'] == 'cms'
+    health = member.get('/api/health').json()
+    assert health['msms'] is True and health['msms_modes'] == ['pos']
+    # Everything an internal account has: the class datasets, and no quota.
+    assert any(d['id'].startswith('chm350')
+               for d in member.get('/api/files/demo').json()['datasets'])
+    assert deps.limits('cms') == deps.limits('internal')
+    # Only ever given by an administrator, who has it too.
+    assert accounts.automatic_role('chemist@smith.edu', []) == 'internal'
+    assert accounts.automatic_role(ADMIN, []) == 'cms'
+    assert admin.post('/api/admin/users', json={'email': 'chemist@smith.edu',
+                                                'reset_role': True}).json()['role'] == 'internal'
+    assert member.get('/api/health').json()['msms'] is False
+    msmslib.forget()
+
+
+def test_without_accounts_everyone_is_internal_unless_set_otherwise(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import config, deps
+    request = SimpleNamespace(state=SimpleNamespace(account=None))
+    assert deps.get_role(request) == 'internal'
+    monkeypatch.setattr(config, 'ROLE_WITHOUT_ACCOUNTS', 'cms')
+    assert deps.get_role(request) == 'cms'
+    monkeypatch.setattr(config, 'ROLE_WITHOUT_ACCOUNTS', 'admin')
+    assert deps.get_role(request) == 'internal'
 
 
 def test_with_approval_on_outside_signups_wait(server):

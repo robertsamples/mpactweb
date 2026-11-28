@@ -7,6 +7,10 @@ time is signing up; "forgot my password" does not arise.
 
 Each account has its own workspace, and a role:
 
+``cms``       a CMS member: set by an administrator (administrators are CMS
+              members themselves). Everything an internal account has, and
+              the MS/MS search also uses the internal reference libraries,
+              which may not be shared outside the group.
 ``internal``  an address at one of ``MPACT_INTERNAL_DOMAINS`` (smith.edu by
               default) or on the allowlist an administrator keeps. Sees the
               internal datasets, and has no quota.
@@ -34,7 +38,9 @@ from pathlib import Path
 
 from . import config
 
-ROLES = ('internal', 'external', 'blocked')
+ROLES = ('cms', 'internal', 'external', 'blocked')
+# Roles with everything an internal account has.
+INTERNAL_ROLES = ('cms', 'internal')
 CODE_TTL = 15 * 60
 CODE_ATTEMPTS = 5
 CODES_PER_HOUR = 5
@@ -151,7 +157,11 @@ def allowlist(conn=None):
 
 
 def automatic_role(email, entries=None):
-    """The role an address gets unless an administrator says otherwise."""
+    """The role an address gets unless an administrator says otherwise.
+    Never ``cms``, which only an administrator gives, except to the
+    administrators themselves."""
+    if email in admin_emails():
+        return 'cms'
     entries = allowlist() if entries is None else entries
     domain = domain_of(email)
     if email in entries:
@@ -162,6 +172,15 @@ def automatic_role(email, entries=None):
     if any(_domain_matches(domain, wanted) for wanted in internal_domains()):
         return 'internal'
     return 'external'
+
+
+def is_internal(role):
+    return role in INTERNAL_ROLES
+
+
+def msms_access(role):
+    """Which MS/MS libraries a role may search: ``cms`` adds the internal ones."""
+    return 'cms' if role == 'cms' else 'public'
 
 
 def describe(row, entries=None):

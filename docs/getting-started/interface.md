@@ -56,7 +56,7 @@ make room for the others.
   the best library match. When the feature has a database match, its peaks are
   labelled with [fragment formulae](../results/feature-info.md#ms1-search-natural-products-atlas)
   consistent with that match's formula.
-- **Database matches:** Natural Products Atlas and MS-DIAL library hits, with
+- **Database matches:** Compound database and MS/MS library hits, with
   structures. Step through them with the arrows.
 
 Drag the boundary between the panel and the plot to resize it, or double-click
@@ -68,8 +68,8 @@ The dashed circle next to the feature name flags the feature. See
 [Flags](../results/index.md#flags).
 
 <figure markdown="span">
-  ![The details panel showing an MS2 mirror plot and an MS-DIAL library match](../images/details-rail-msms.png){ width="320" }
-  <figcaption markdown="span">The details panel. The feature's MS2 spectrum (top) is mirrored against the matching MS-DIAL library spectrum (bottom), and the match is listed below.</figcaption>
+  ![The details panel showing an MS2 mirror plot and an MS/MS library match](../images/details-rail-msms.png){ width="320" }
+  <figcaption markdown="span">The details panel. The feature's MS2 spectrum (top) is mirrored against the matching library spectrum (bottom), and the match is listed below.</figcaption>
 </figure>
 
 ## Links

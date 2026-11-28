@@ -50,7 +50,7 @@ Flags are also a column in the exported CSV.
 Most feature plots have a **Table rows only** checkbox (in Feature Info it is
 called **Plot table rows only**). When it is on, plots draw only the features
 currently listed in the Feature Info table. Use the table's filters to narrow
-the list, for example to features with an NPAtlas hit from one genus, and the
+the list, for example to features with a database hit from one genus, and the
 plots follow.
 
 ## Saving plots

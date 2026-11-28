@@ -1,9 +1,11 @@
 """Feature Info: the searchable feature table, per-feature abundance plot,
-MS2 spectrum, and NPAtlas database matches.
+MS2 spectrum, and mass matches in the compound database (COCONUT, NPAtlas
+and the supplemental table merged; see compounds.py).
 
 Web halves of ``main.fillfttree`` + ``searchtree`` (the table), of
 ``plotting.plot_abund`` (abundance), of ``plotting.show_spectrum`` +
-``getfragdb`` (spectra), and of ``dbsearch.search_npatlas`` (matches).
+``getfragdb`` (spectra), and of ``dbsearch.search_npatlas`` (matches, now
+against the larger database).
 
 Table filtering reuses ``treefilters`` verbatim -- the substring / numeric
 range / category-token rules the desktop's filter row applies are exactly
@@ -16,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .. import config, ions
+from .. import compounds, config, ions
 from ..core import treefilters
 from ..results import Memo, clean, file_key
 
@@ -149,7 +151,9 @@ def _view(results, options, ms2_ids=None, ms2_stamp=None):
     if ms2_ids is not None and ms2_stamp is None:
         return _build_view(results, options, ms2_ids)
     key = ('feature-view', file_key(results.iondict_path), _stamp(results.filtered_path),
-           _stamp(results.outputdir / msms.RESULTS_FILE), _stamp(config.MSMS_LIBRARY_PATH),
+           # The libraries this viewer's search uses, so members and others
+           # never share a cached view.
+           _stamp(results.outputdir / msms.RESULTS_FILE), msms.signature(results),
            _atlas_key(),
            json.dumps({name: options.get(name) for name in VIEW_OPTIONS},
                       sort_keys=True, default=str),
@@ -187,7 +191,7 @@ def _build_view(results, options, ms2_ids):
         keep &= compounds.isin(ms2_ids).to_numpy()
 
     from . import msms
-    msms_counts = msms.counts(results) if msms.available() else None
+    msms_counts = msms.counts(results)
 
     from . import hits
     hit_spec = None
@@ -353,15 +357,15 @@ def export_table(results, options=None, ms2_ids=None, ms2_stamp=None, ids=None):
 
     spec = view['hit_spec']
     if atlas_available():
-        best = hits.top_matches(results, order, spec)
+        best = hits.top_matches(results, order, hits.for_source(spec, 'ms1'))
         header += EXPORT_MS1
         for slot in range(len(EXPORT_MS1)):
             columns.append([best[compound][slot] if compound in best else None
                             for compound in order])
 
-    if msms.available() and msms.stored(results) is not None:
+    if msms.stored(results) is not None:
         counts = msms.counts(results) or {}
-        best = hits.top_library_matches(results, order, spec)
+        best = hits.top_library_matches(results, order, hits.for_source(spec, 'ms2'))
         header += EXPORT_MS2
         columns.append([counts.get(compound) for compound in order])
         for slot in range(2):
@@ -470,7 +474,8 @@ def spectrum(results, fragdb, compound):
     }
 
 
-# NPAtlas columns surfaced per match, in the desktop's tree-column order.
+# Fields surfaced per match, in the desktop's tree-column order. The keys are
+# NPAtlas's column names, which the client and saved views already use.
 ATLAS_FIELDS = (
     ('compound_name', 'Name'),
     ('compound_molecular_formula', 'Formula'),
@@ -484,13 +489,15 @@ ATLAS_FIELDS = (
 
 
 def atlas_available():
-    return config.NPATLAS_PATH.exists() or config.NPATLAS_SUPPLEMENTAL_PATH.exists()
+    """Whether the MS1 compound database is installed."""
+    return compounds.available()
 
 
 def combined_atlas():
     """NPAtlas plus the supplemental table, as one frame indexed by
-    compound_id. The supplemental table holds only compounds NPAtlas lacks
-    and uses ids from 9,000,001, so the two never collide."""
+    compound_id: two of the compound database's inputs, read by
+    scripts/build_hit_annotations.py. The search itself reads the compiled
+    database."""
     frames = []
     for path, source in ((config.NPATLAS_PATH, 'NPAtlas'),
                          (config.NPATLAS_SUPPLEMENTAL_PATH, None)):
@@ -501,148 +508,54 @@ def combined_atlas():
             frame['source_database'] = source
         frames.append(frame)
     if not frames:
-        raise FileNotFoundError(
-            'npatlas.tsv is not installed on this server; run '
-            'scripts/fetch_reference_data.py to enable database search')
+        raise FileNotFoundError('npatlas.tsv is not installed; run scripts/fetch_reference_data.py')
     return pd.concat(frames) if len(frames) > 1 else frames[0]
 
 
-# The columns the web layer and ``dbsearch.search_npatlas`` read. The other
-# twenty-odd (reference lists, DOIs, InChI strings) are most of the table's
-# memory and are never looked at here.
-ATLAS_COLUMNS = (
-    'compound_name', 'compound_molecular_formula', 'compound_accurate_mass',
-    'compound_m_plus_h', 'compound_m_plus_na', 'compound_inchikey',
-    'compound_smiles', 'origin_type', 'genus', 'origin_species',
-    'source_database', 'synonyms',
-)
-
-_ATLAS = Memo(limit=1)
-
-
 def _atlas_key():
-    def stamp(path):
-        try:
-            stat = path.stat()
-            return (str(path), stat.st_mtime_ns, stat.st_size)
-        except OSError:
-            return (str(path), None, None)
-    return (stamp(config.NPATLAS_PATH), stamp(config.NPATLAS_SUPPLEMENTAL_PATH))
+    """Identifies the installed compound database, for cache keys."""
+    return compounds.signature()
 
 
-def shared_atlas():
-    """``combined_atlas`` cut down to ``ATLAS_COLUMNS`` and kept in memory.
-
-    Parsing the 33MB table took longer than everything else a match lookup
-    does put together, and it was parsed again for every feature clicked.
-    The frame is shared between requests: treat it as read-only (every caller
-    here selects rows into a new frame). A re-downloaded atlas has a new
-    mtime and is picked up on the next call.
-    """
-    def build():
-        atlas = combined_atlas()
-        return atlas[[name for name in ATLAS_COLUMNS if name in atlas.columns]].copy()
-    return _ATLAS.get(_atlas_key(), build)
-
-
-def load_atlas(kingdom='', genus='', taxon_level='', taxon=''):
-    """Load NPAtlas, applying the same origin/genus narrowing the desktop
-    applies in ``enumerate_inputs``, or the web's any-rank ``taxon``.
-
-    The >3-character test is the desktop's own guard: it treats a short value
-    as "nothing selected" rather than a real filter.
-    """
-    atlas = shared_atlas()
-    taxon = str(taxon or '').strip()
-    if taxon:
-        return _narrow_by_taxon(atlas, str(taxon_level or '').lower(), taxon)
-    if len(str(kingdom or '')) > 3:
-        atlas = atlas[atlas['origin_type'] == kingdom]
-    if len(str(genus or '')) > 3:
-        atlas = atlas[atlas['genus'] == genus]
-    return atlas
+def matches_for_mass(params, mass, ppm_threshold):
+    """Compound database matches for one mass, taken as each of the run's
+    ion forms and narrowed to its taxon, closest first. ``adduct`` says
+    which form a match is; ``compound_id`` is the database position."""
+    from . import hits
+    ref = hits.reference(params)
+    found = ref.matches(float(mass), float(ppm_threshold))
+    ref.prefetch(position for position, _, _ in found)
+    out = []
+    for position, adduct, ppm in found:
+        row = ref.row(position)
+        (kingdom, genus, species), organisms = ref.organism(position)
+        out.append({
+            'compound_id': position, 'adduct': adduct,
+            'compound_name': ref.display_name(position),
+            'compound_molecular_formula': row['formula'],
+            'compound_accurate_mass': round(float(ref.db.mass[position]), 5),
+            'ppm': ppm, 'genus': genus,
+            # The epithet, as NPAtlas's column has it; the client puts the
+            # genus in front.
+            'origin_species': species[len(genus):].strip() if species.startswith(genus) else species,
+            'kingdom': kingdom, 'organisms': organisms,
+            'compound_smiles': row['smiles'], 'source_database': row['sources'],
+            'npaid': row['npaid'], 'coconut_id': row['coconut_id'],
+            # The hit name filter searches these too, so a match it passes
+            # shows why.
+            'synonyms': compounds.shown_synonyms(row['synonyms']),
+        })
+    return out
 
 
-def atlas_for(params):
-    """The atlas narrowed by a run's parameters."""
-    return load_atlas(params.get('kingdom', ''), params.get('genus', ''),
-                      params.get('taxon_level', ''), params.get('taxon', ''))
+def search_atlas(outputdir, stem, ref, ppm_threshold):
+    """``dbsearch.search_npatlas`` against the compound database.
 
-
-def _narrow_by_taxon(atlas, level, taxon):
-    value = taxon.lower()
-    genus = atlas['genus'].fillna('').astype(str)
-    if level == 'kingdom':
-        keep = atlas['origin_type'].fillna('').astype(str).str.lower() == value
-    elif level == 'genus':
-        keep = genus.str.lower() == value
-    elif level == 'species':
-        species = (genus + ' ' + atlas['origin_species'].fillna('').astype(str)).str.strip().str.lower()
-        keep = (species == value) | species.str.startswith(value + ' ')
-    elif level in ('phylum', 'class', 'order', 'family'):
-        from .hits import _lineage
-        lineage = _lineage()
-        if lineage is None:
-            raise FileNotFoundError('npatlas_taxonomy.tsv is not installed on this server')
-        rows = lineage[lineage[level].str.lower() == value]
-        pairs = set(zip(rows['origin_type'], rows['genus']))
-        keep = pd.Series([(o, g) in pairs for o, g in
-                          zip(atlas['origin_type'].fillna(''), genus)], index=atlas.index)
-    else:
-        raise ValueError(f'unknown taxonomic level {level!r}')
-    return atlas[keep.to_numpy()]
-
-
-# The two ion forms NPAtlas publishes a column for. They are read from the
-# table as written, so a positive-mode search with the default pair matches
-# exactly what the desktop's does; any other form is worked out from the
-# compound's accurate mass.
-ATLAS_ION_COLUMNS = {'[M+H]+': 'compound_m_plus_h', '[M+Na]+': 'compound_m_plus_na'}
-
-
-def ion_masses(atlas, label):
-    """m/z of every atlas compound as the ion form ``label``."""
-    column = ATLAS_ION_COLUMNS.get(label)
-    if column is not None and column in atlas:
-        return atlas[column].to_numpy(dtype=float)
-    neutral = pd.to_numeric(atlas['compound_accurate_mass'], errors='coerce').to_numpy(dtype=float)
-    return neutral + ions.added(label)
-
-
-def matches_for_mass(atlas, mass, ppm_threshold, labels=ions.LEGACY_SEARCH):
-    """Database matches for one mass, taken as each ion form in ``labels``.
-
-    For the default pair, the same two-adduct ppm test and ppm sort as
-    ``main.runsearch`` and ``dbsearch.search_npatlas``. ``adduct`` says which
-    form a match is.
-    """
-    hits = []
-    for adduct in labels:
-        values = ion_masses(atlas, adduct)
-        with np.errstate(divide='ignore', invalid='ignore'):
-            ppm = np.abs(1e6 * (values - float(mass)) / values)
-        selected = atlas[ppm < float(ppm_threshold)].copy()
-        selected['ppm'] = ppm[ppm < float(ppm_threshold)]
-        selected['adduct'] = adduct
-        hits.append(selected)
-    combined = pd.concat(hits).sort_values(by=['ppm'])
-    return [
-        {'compound_id': clean(index), 'adduct': row['adduct'],
-         **{key: clean(row.get(key)) for key, _ in ATLAS_FIELDS}}
-        for index, row in combined.iterrows()
-    ]
-
-
-def search_atlas(outputdir, stem, atlas, ppm_threshold, labels):
-    """``dbsearch.search_npatlas`` for any set of ion forms.
-
-    The vendored search is written around NPAtlas's two positive-ion columns.
-    This does the same thing -- count, for each feature that passed
-    filtering, the atlas compounds within ``ppm_threshold`` of its m/z, and
-    write the count to ``iondict.csv`` as ``hits`` (NaN for features not
-    searched) -- with the compound's m/z as each form in ``labels``. Used
-    only when a run's forms are not the vendored pair. Returns
-    ``(searched, matched)``.
+    Counts, for each feature that passed filtering, the compounds within
+    ``ppm_threshold`` of its m/z as any of the run's ion forms (``ref``,
+    narrowed to its taxon), and writes the count to ``iondict.csv`` as
+    ``hits`` (NaN for features not searched). Returns ``(searched,
+    matched)``.
     """
     outputdir = Path(outputdir)
     iondict = pd.read_csv(outputdir / 'iondict.csv', sep=',', header=[0], index_col=[0])
@@ -650,21 +563,13 @@ def search_atlas(outputdir, stem, atlas, ppm_threshold, labels):
     msdata = pd.read_csv(outputdir / f'{stem}_filtered.csv', sep=',',
                          header=[2], index_col=None).iloc[:, :3]
     masses = msdata['m/z'].to_numpy(dtype=float)
-    compounds = msdata.iloc[:, 0].to_numpy()
+    features = msdata.iloc[:, 0].to_numpy()
     counts = np.zeros(len(masses), dtype=float)
-    t = float(ppm_threshold) / 1e6
-    for label in labels:
-        values = ion_masses(atlas, label)
-        order = np.argsort(values, kind='stable')
-        ordered = values[order]
-        low = np.searchsorted(ordered, masses * (1 - 2 * t), side='left')
-        high = np.searchsorted(ordered, masses * (1 + 2 * t), side='right')
-        for i, mass in enumerate(masses):
-            candidates = ordered[low[i]:high[i]]
-            if candidates.size:
-                counts[i] += np.count_nonzero(
-                    np.abs(1e6 * (candidates - mass) / candidates) < ppm_threshold)
-    iondict.loc[compounds, 'hits'] = counts
+    ppm = float(ppm_threshold)
+    for i, mass in enumerate(masses):
+        if np.isfinite(mass):
+            counts[i] = sum(len(ref.window(mass, ppm, label)[0]) for label in ref.ions)
+    iondict.loc[features, 'hits'] = counts
     iondict.to_csv(outputdir / 'iondict.csv', header=True, index=True)
     return len(masses), int(np.count_nonzero(counts))
 

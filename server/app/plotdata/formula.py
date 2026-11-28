@@ -23,7 +23,7 @@ ELEMENTS = {
     'Si': (27.9769265325, 4), 'B': (11.0093054, 3), 'Se': (79.9165213, 2),
     'As': (74.9215965, 3), 'Fe': (55.9349375, 2), 'Co': (58.933195, 2),
     'Cu': (62.9295975, 2), 'Zn': (63.9291422, 2), 'Mg': (23.9850417, 2),
-    'Al': (26.98153863, 3),
+    'Al': (26.98153863, 3), 'Li': (7.01600455, 1), 'Ca': (39.96259098, 2),
 }
 
 # Ion type -> atoms added to the neutral molecule. The charge is the sign the
@@ -42,6 +42,11 @@ ADDUCTS = {
     '[M-SO3-H]-': {'H': -1, 'O': -3, 'S': -1}, '[M-H2SO4-H]-': {'H': -3, 'O': -4, 'S': -1},
     '[M-Hex-H]-': {'C': -6, 'H': -11, 'O': -5}, '[M-GlcA-H]-': {'C': -6, 'H': -9, 'O': -6},
     '[M-Taurine-H]-': {'C': -2, 'H': -8, 'N': -1, 'O': -3, 'S': -1},
+    # Other names the MS-DIAL negative-mode library uses for the same ions.
+    '[M+HCOO]-': {'C': 1, 'H': 1, 'O': 2}, '[M+CH3COO]-': {'C': 2, 'H': 3, 'O': 2},
+    '[M-H-H2O]-': {'H': -3, 'O': -1},
+    # A radical anion, as the MS-DIAL negative-mode library has some entries.
+    '[M-2H]-': {'H': -2},
 }
 
 _TOKEN = re.compile(r'([A-Z][a-z]?)(\d*)')

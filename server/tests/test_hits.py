@@ -66,6 +66,19 @@ def test_normalise_drops_empty_criteria():
     assert spec['activity'] == ['siderophore']
 
 
+def test_a_hit_filter_has_a_scope():
+    assert hits.normalise({'name': 'x'})['scope'] == 'both'
+    assert hits.normalise({'name': 'x', 'scope': 'ms2'})['scope'] == 'ms2'
+    # A scope alone filters nothing.
+    assert hits.normalise({'scope': 'ms1'}) is None
+    with pytest.raises(ValueError):
+        hits.normalise({'name': 'x', 'scope': 'ms3'})
+    both, ms1, ms2 = (hits.normalise({'name': 'x', 'scope': s}) for s in ('both', 'ms1', 'ms2'))
+    assert hits.for_source(both, 'ms1') is both and hits.for_source(both, 'ms2') is both
+    assert hits.for_source(ms1, 'ms1') is ms1 and hits.for_source(ms1, 'ms2') is None
+    assert hits.for_source(ms2, 'ms1') is None and hits.for_source(None, 'ms1') is None
+
+
 def test_bad_queries_raise_value_error():
     with pytest.raises(ValueError):
         hits.parse_query('((')
@@ -73,22 +86,25 @@ def test_bad_queries_raise_value_error():
         hits.normalise({'taxon': {'level': 'tribe', 'value': 'x'}})
 
 
-def test_the_atlas_narrows_at_any_rank():
-    from app.plotdata import feature
-    try:
-        everything = feature.load_atlas()
-    except FileNotFoundError:
-        pytest.skip('npatlas.tsv is not installed')
-    family = feature.load_atlas(taxon_level='family', taxon='streptomycetaceae')
-    assert 0 < len(family) < len(everything)
-    assert (family['origin_type'] == 'Bacterium').all()
-    genus = feature.load_atlas(taxon_level='genus', taxon='Streptomyces')
-    assert len(genus) <= len(family)
-    assert len(feature.load_atlas('Bacterium', 'Streptomyces')) == len(genus)
-    species = feature.load_atlas(taxon_level='species', taxon='Streptomyces coelicolor')
-    assert len(species) and species['genus'].eq('Streptomyces').all()
+def _installed():
+    from app import compounds
+    if not compounds.available():
+        pytest.skip('the compound database is not installed')
+    return compounds.open_db()
+
+
+def test_the_installed_database_has_taxa_at_every_rank():
+    db = _installed()
+    family = db.taxon_mask('family', 'streptomycetaceae')
+    assert 0 < family.sum() < db.size
+    assert (family <= db.taxon_mask('kingdom', 'Bacteria')).all()
+    genus = db.taxon_mask('genus', 'Streptomyces')
+    assert (genus <= family).all()
+    assert (db.taxon_mask('kingdom', 'Bacterium') == db.taxon_mask('kingdom', 'Bacteria')).all()
+    species = db.taxon_mask('species', 'Streptomyces coelicolor')
+    assert species.any() and (species <= genus).all()
     with pytest.raises(ValueError):
-        feature.load_atlas(taxon_level='tribe', taxon='x')
+        db.taxon_mask('tribe', 'x')
 
 
 def test_set_filter_requires_and_excludes():
@@ -102,25 +118,23 @@ def test_set_filter_requires_and_excludes():
     assert _build_filters({'groups': {'required': [], 'excluded': []}}) == {}
 
 
-def test_precomputed_chemistry_matches_rdkit():
-    from app import config
-    from app.plotdata import feature
-    table = hits._precomputed()
-    if not table:
-        pytest.skip('npatlas_chemistry.tsv missing or stale; run build_hit_annotations.py --chemistry')
-    try:
-        atlas = feature.combined_atlas()
-    except FileNotFoundError:
-        pytest.skip('npatlas.tsv is not installed')
-    sample = atlas['compound_smiles'].dropna().sample(200, random_state=0)
+def test_the_installed_databases_chemistry_is_rdkits():
+    import numpy as np
+    db = _installed()
+    if not db.chemistry_current:
+        pytest.skip('the compound database was built with older rules; rebuild it')
+    sample = np.random.default_rng(0).choice(db.size, 200, replace=False)
+    rows = db.rows(sample)
     checked = 0
-    for compound_id, smiles in sample.items():
-        entry = table.get(int(compound_id))
-        if entry is None or entry[0] != hits.smiles_hash(smiles):
+    for position in sample:
+        smiles = rows[int(position)]['smiles']
+        molecule = hits.standardize(Chem.MolFromSmiles(smiles)) if smiles else None
+        if molecule is None:
             continue
-        molecule = Chem.MolFromSmiles(smiles)
-        assert entry[2] == hits.conjugated_size(molecule)
-        assert set(entry[1]) == labels(smiles)
+        found, conjugated = db.chemistry_at(int(position))
+        assert conjugated == hits.conjugated_size(molecule), smiles
+        assert set(found) == {label for label, pattern in hits._patterns()
+                              if molecule.HasSubstructMatch(pattern)}, smiles
         checked += 1
     assert checked > 150
 

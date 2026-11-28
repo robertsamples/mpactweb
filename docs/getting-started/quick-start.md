@@ -53,9 +53,9 @@ The tabs under **Results** in the sidebar are now enabled.
 2. **Volcano** shows which features change between the two groups you chose.
    Click a point to open its details in the panel on the right.
 3. **Feature Info** lists every feature in a sortable table. The first time
-   you open it, features are matched against the Natural Products Atlas by
-   mass. Click **Search MS/MS** to match their fragment spectra against the
-   MS-DIAL library as well.
+   you open it, features are matched by mass against COCONUT and the
+   Natural Products Atlas. Click **Search MS/MS** to match their fragment spectra against the
+   MS/MS reference libraries as well.
 4. **Downloads** has every output file, including a `.mpct` session file that
    reopens the analysis later.
 

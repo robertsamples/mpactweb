@@ -13,7 +13,6 @@ import { attachDino, dinoPressed } from './dino.js';
 import { api } from '../api.js';
 import { store } from '../state.js';
 import { collapsible } from '../components.js';
-import { taxonPicker } from './taxonpicker.js';
 import { $, bytes, checkbox, clear, debounce, el, field, numberInput, select, timeAgo, toast } from '../util.js';
 
 const SLOTS = [
@@ -33,14 +32,6 @@ let refreshAnalysis = () => {};
 let refreshRun = () => {};
 
 const settings = () => store.get('settings') || {};
-
-/** The database-search taxon, from the web field or the desktop's pair. */
-function savedTaxon(s) {
-  if (s.taxon) return { level: s.taxon_level || 'genus', value: s.taxon };
-  if (s.genus) return { level: 'genus', value: s.genus };
-  if (s.kingdom) return { level: 'kingdom', value: s.kingdom };
-  return { level: 'genus', value: '' };
-}
 
 function updateSetting(patch) {
   store.set({ settings: { ...settings(), ...patch } });
@@ -603,10 +594,10 @@ function ionModePanel() {
     el('div', { class: 'radio-row' }, [radio('pos', 'Positive'), radio('neg', 'Negative'), ]),
   ]);
   if (s.ionmode === 'neg') {
+    const health = store.get('health') || {};
+    const negLibrary = (health.msms_modes || []).includes('neg');
     panel.append(el('p', { class: 'muted' }, [
-      betaTag(), ' Negative mode: features are matched to the database as the ion forms chosen '
-      + 'in Analysis Settings, and the adduct filter measures from [M−H]−. The MS/MS library '
-      + 'holds positive-mode spectra only, so the MS/MS search is not available.']));
+      betaTag(), negLibrary ? ' Negative mode' : ' Negative mode. No negative-mode MS/MS library.']));
   }
   const detected = detectedIonMode();
   if (detected && detected.mode !== (s.ionmode || 'pos')) {
@@ -713,18 +704,16 @@ function insourcePanel() {
                     + 'fall together across samples, are grouped as one molecule; the most '
                     + 'abundant is kept.' }),
     el('div', { class: 'field' }, [
-      el('label', { text: `Ion forms to group, as m/z difference from ${mode.base || 'the base ion'}` }),
+      el('label', { text: `Adducts (Δm/z from ${mode.base || 'the base ion'})` }),
       ionFormList('adducts', { withBase: false, onChange: refreshRun }),
-      el('div', { class: 'suffix',
-                  text: `${mode.name || 'Positive'} mode. Change the mode under Ion mode above.` }),
     ]),
     field('m/z Tolerance', numberInput(s.adduct_ppm, (v) => updateSetting({ adduct_ppm: v }), { min: 0 }),
           'ppm'),
     field('tR Window', numberInput(s.adduct_rt_win, (v) => updateSetting({ adduct_rt_win: v }), { min: 0 }),
-          'min; forms of one molecule elute together'),
+          'min'),
     field('Correlation Threshold',
           numberInput(s.corr_cut, (v) => updateSetting({ corr_cut: v }), { min: 0, max: 1 }),
-          'Pearson r across samples; shared with the beta isotope filter'));
+          'Pearson r'));
   return panel;
 }
 
@@ -1175,36 +1164,6 @@ function analysisView() {
       groups.length
         ? groupsetEditor()
         : el('p', { class: 'muted', text: 'Select your input files first. Feature sets are built from your biological groups.' }),
-    ]));
-
-    node.append(el('div', { class: 'panel' }, [
-      el('h3', {}, [el('span', { text: 'Database search' }),
-                    el('span', { class: 'hint', text: 'Natural Products Atlas, used in Feature Info' })]),
-      el('div', { class: 'grid cols-3' }, [
-        field('ppm threshold', numberInput(s.ppmthresh, (v) => updateSetting({ ppmthresh: v }))),
-        field('Taxon', taxonPicker({
-          ...savedTaxon(s),
-          suggest: async (level, text) => (await api.taxaAll(level, text)).names,
-          onChange: (level, value) => updateSetting({
-            taxon_level: level, taxon: value,
-            kingdom: level === 'kingdom' ? value : '',
-            genus: level === 'genus' ? value : '',
-          }),
-        }).node),
-      ]),
-      el('div', { class: 'field' }, [
-        el('label', { text: `Ion forms a feature is searched as (${modeForms().name || 'Positive'} mode), `
-                            + 'with the mass each adds to the molecule' }),
-        ionFormList('search_adducts', { withBase: true, onChange: refreshRun }),
-        el('div', { class: 'suffix',
-                    text: 'With none ticked, the first two are used. More forms means more matches '
-                          + 'by chance.' }),
-      ]),
-      (store.get('health') || {}).npatlas === false
-        ? el('div', { class: 'notice warn',
-                      text: 'NPAtlas is not installed on this server, so database matching '
-                            + 'is unavailable. Run scripts/fetch_reference_data.py to enable it.' })
-        : null,
     ]));
   };
 

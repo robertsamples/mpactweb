@@ -54,6 +54,33 @@ def test_the_chm350_datasets_are_listed_by_initials(client):
         assert entry['peaktable'] == f'CHM350_{initials}.txt'
 
 
+REVISED = ('JM', 'MJS')
+
+
+def test_the_revised_chm350_datasets_sit_beside_the_originals(client):
+    datasets = {d['id']: d for d in client.get('/api/files/demo').json()['datasets']}
+    for initials in REVISED:
+        assert f'chm350-{initials.lower()}' in datasets
+        entry = datasets[f'chm350-{initials.lower()}-revised']
+        assert entry['name'] == f'{initials} revised'
+        assert entry['description'] == 'CHM350 Dataset (revised)'
+        assert entry['available'], f'{initials} revised: missing {entry["missing"]}'
+        assert entry['peaktable'] == f'CHM350_{initials}_revised.txt'
+        preset = entry['preset']
+        assert 'Eu' in preset['settings']['expgrp'].split('_')
+        assert preset['settings']['ctrgrp'].endswith('GC')
+        assert [g['name'] for g in preset['groupsets']] == ['All features', 'Elicitor only']
+
+
+def test_a_revised_chm350_dataset_loads_as_an_msdial_upload(client):
+    records = client.post('/api/files/demo', json={'id': 'chm350-mjs-revised'})
+    assert records.status_code == 200, records.text
+    by_kind = {record['kind']: record for record in records.json()}
+    assert by_kind['peaktable']['fmt'] == 'msdial'
+    assert by_kind['peaktable']['detail']['injections'] == 42
+    assert by_kind['fragments']['detail']['entries'] == by_kind['peaktable']['detail']['features']
+
+
 def test_each_chm350_dataset_comes_set_up(client):
     """An Eu condition against its culture's growth control, blank filtering
     only where there is a blank, and the course's two feature sets."""

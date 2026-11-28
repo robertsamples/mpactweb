@@ -167,7 +167,7 @@ An `.msp` or `.mgf` file of MS2 spectra exported by the same software as the
 peak table. With it, MPACT can:
 
 - show each feature's MS2 spectrum in the details panel,
-- search the spectra against the MS-DIAL MS/MS library
+- search the spectra against the MS/MS reference libraries
   (see [Feature Info](../results/feature-info.md#msms-library-search)),
 - write a re-indexed copy for GNPS2 molecular networking
   (see [Downloads](../results/downloads.md#gnps2-files)).

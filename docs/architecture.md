@@ -31,7 +31,8 @@ The analysis runs on the server. Running it in the browser with Pyodide was
 not practical:
 
 - `fastcluster` and `epam.indigo` are native extensions with no Pyodide builds.
-- The NPAtlas reference table is about 33 MB.
+- The compound database (COCONUT, NPAtlas) is about 300 MB on disk and is
+  read memory-mapped, as are the MS/MS libraries (about 600 MB).
 - `run_MSFaST` writes and re-reads CSV files between stages, so it needs a
   real filesystem.
 
@@ -115,7 +116,7 @@ function the plot layer calls still exists.
 | Fixed axis ranges on m/z vs RT (0 to 11.5 min, 0 to 1850 m/z) | Ranges fit the data | The fixed ranges cut off late-eluting and heavy features. The desktop values are still sent as `desktop_range`. |
 | Volcano thresholds applied by redrawing | Applied in the browser | No server round trip when a threshold changes. |
 | `PvClust(..., parallel=True)` | `parallel=False` | Runs from different users already compete for cores. The result is the same. |
-| NPAtlas search when Feature Info first opens | The same, plus **Re-search MS1** | Not run at the end of every analysis, since it loads a 33 MB table and many runs never use it. |
+| MS1 database search when Feature Info first opens | The same, plus **Re-search MS1** | Not run at the end of every analysis, since many runs never use it. |
 | Feature table held in a Qt model | Filtered and sorted on the server; rows fetched as they scroll into view, and only visible rows rendered | Large datasets have tens of thousands of rows. The whole list is still reachable with the arrow keys and range selection. |
 | One highlighted feature | A multiple selection with one focused feature | Needed to mark several features on a plot and to export a chosen set. |
 | Heatmap draws every row | Above `MPACT_MAX_HEATMAP_ROWS`, adjacent rows are averaged for display | More rows than pixels only slows drawing. The feature list and row dendrogram still include every feature. |

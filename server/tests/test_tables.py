@@ -217,17 +217,31 @@ def test_the_supplemental_table_is_searched_with_npatlas(tmp_path, monkeypatch):
     assert len(combined) == 1 + len(supplemental)
     assert combined.loc[1, 'source_database'] == 'NPAtlas'
 
-    hits = feature.matches_for_mass(feature.load_atlas('Bacterium'), 519.3501, 5)
-    assert [h['compound_name'] for h in hits] == ['Desferrioxamine G1t']
-    assert hits[0]['source_database'] == 'SIDERITE'
+    # Compiled into the compound database, it is searched with NPAtlas.
+    from app import compounds
+    from app.plotdata import hits as hitdata
+    compounds.build(tmp_path / 'compounds', npatlas=atlas, supplemental=shipped, workers=1,
+                    log=lambda *_: None)
+    monkeypatch.setattr(config, 'COMPOUNDS_DIR', tmp_path / 'compounds')
+    compounds.forget()
+    hitdata._REFERENCES.clear()
+    try:
+        hits = feature.matches_for_mass({}, 519.3501, 5)
+        hits = [h for h in hits if h['compound_name'] == 'Desferrioxamine G1t']
+        assert len(hits) == 1 and hits[0]['source_database'] == 'SIDERITE'
+        assert hits[0]['kingdom'] == 'Bacteria'
+        siderophores = hitdata.reference({}).siderophore
+        assert siderophores[hits[0]['compound_id']]
+    finally:
+        compounds.forget()
+        hitdata._REFERENCES.clear()
 
     # The wrong SIDERITE mirubactin (C26H32N6O12) is not in the table.
     assert not (supplemental.compound_molecular_formula == 'C26H32N6O12').any()
 
 
-def test_without_npatlas_the_supplemental_table_still_searches(tmp_path, monkeypatch):
+def test_without_npatlas_the_supplemental_table_still_reads(tmp_path, monkeypatch):
     from app import config
     from app.plotdata import feature
     monkeypatch.setattr(config, 'NPATLAS_PATH', tmp_path / 'missing.tsv')
-    assert feature.atlas_available()
     assert len(feature.combined_atlas()) > 500

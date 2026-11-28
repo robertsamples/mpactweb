@@ -169,19 +169,24 @@ app.include_router(results.router)
 
 
 @app.get('/api/health')
-def health():
+def health(request: Request):
     """Server capability report, used by the front end to hide what is
     unavailable (structure rendering, database search) instead of letting the
     user hit an error."""
     from .core import rdkit_available, structures_available
+    from .deps import get_role
     from .plotdata.feature import atlas_available
-    from .plotdata.msms import available as msms_available
+    from .plotdata import msms
+    access = accounts.msms_access(get_role(request))
     return {
         'status': 'ok',
         'npatlas': atlas_available(),
         'structures': structures_available,
         'chemistry': rdkit_available,
-        'msms': msms_available(),
+        # Whether there is an MS/MS library this caller may search, and for
+        # which ion modes.
+        'msms': msms.available(access=access),
+        'msms_modes': msms.installed_modes(access),
         'max_upload_mb': config.MAX_UPLOAD_BYTES // (1024 * 1024),
         'max_concurrent_jobs': config.MAX_CONCURRENT_JOBS,
     }

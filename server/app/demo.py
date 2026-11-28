@@ -56,7 +56,7 @@ class Dataset:
     audience: str = 'public'
 
     def visible_to(self, role):
-        return self.audience == 'public' or role == 'internal'
+        return self.audience == 'public' or role in ('internal', 'cms')
 
     def missing(self):
         return [name for _, name in self.files if not (_dir() / name).is_file()]
@@ -157,12 +157,13 @@ def chm350_preset(groups):
     }
 
 
-def _chm350(initials):
-    stem = f'chm350/CHM350_{initials}'
+def _chm350(initials, revised=False):
+    """A student's dataset; ``revised`` is a later re-export kept beside the original."""
+    stem = f'chm350/CHM350_{initials}' + ('_revised' if revised else '')
     return Dataset(
-        id=f'chm350-{initials.lower()}',
-        name=initials,
-        description='CHM350 Dataset',
+        id=f'chm350-{initials.lower()}' + ('-revised' if revised else ''),
+        name=f'{initials} revised' if revised else initials,
+        description='CHM350 Dataset (revised)' if revised else 'CHM350 Dataset',
         files=(('peaktable', f'{stem}.txt.gz'),
                ('samplelist', f'{stem}_samplelist.csv'),
                ('metadata', f'{stem}_metadata.csv'),
@@ -174,7 +175,8 @@ def _chm350(initials):
     )
 
 
-DATASETS = (PTY087I2,) + tuple(_chm350(x) for x in ('AS', 'CP', 'JM', 'MJS', 'ML', 'PK', 'SAS'))
+DATASETS = ((PTY087I2,) + tuple(_chm350(x) for x in ('AS', 'CP', 'JM', 'MJS', 'ML', 'PK', 'SAS'))
+            + tuple(_chm350(x, revised=True) for x in ('JM', 'MJS')))
 DEFAULT = PTY087I2.id
 
 

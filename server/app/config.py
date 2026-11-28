@@ -48,28 +48,30 @@ def _resolve():
         # The static front end.
         'WEB_ROOT': _path('MPACT_WEB_ROOT', REPO_ROOT / 'web'),
 
-        # Reference data. npatlas.tsv is ~33MB and is fetched by
+        # Reference data: the inputs of the compound database below.
+        # npatlas.tsv is ~33MB and is fetched by
         # scripts/fetch_reference_data.py rather than committed.
         'REFERENCE_DIR': reference_dir,
         'NPATLAS_PATH': Path(os.environ.get('MPACT_NPATLAS_PATH',
                                             reference_dir / 'npatlas.tsv')),
         # Compounds NPAtlas lacks (SIDERITE siderophores, the lab's own
-        # compound list), in NPAtlas's columns. Ships with the code rather
-        # than the reference volume, and is searched together with NPAtlas.
+        # compound list), in NPAtlas's columns. Ships with the code.
         'NPATLAS_SUPPLEMENTAL_PATH': _path('MPACT_NPATLAS_SUPPLEMENTAL_PATH',
                                            SERVER_ROOT / 'data' / 'npatlas_supplemental.tsv'),
-        # Hit-filter annotations, built by scripts/build_hit_annotations.py.
+        # Built by scripts/build_hit_annotations.py.
         'TAXONOMY_PATH': _path('MPACT_TAXONOMY_PATH',
                                SERVER_ROOT / 'data' / 'npatlas_taxonomy.tsv'),
         'SIDERITE_KEYS_PATH': _path('MPACT_SIDERITE_KEYS_PATH',
                                     SERVER_ROOT / 'data' / 'siderite_inchikeys.txt'),
-        'CHEMISTRY_PATH': _path('MPACT_CHEMISTRY_PATH',
-                                SERVER_ROOT / 'data' / 'npatlas_chemistry.tsv'),
-        # Compiled MS-DIAL MS/MS library (scripts/build_msms_library.py).
-        'MSMS_LIBRARY_PATH': Path(os.environ.get('MPACT_MSMS_LIBRARY_PATH',
-                                                 reference_dir / 'msdial_msms.npz')),
-        'MSMS_META_PATH': Path(os.environ.get('MPACT_MSMS_META_PATH',
-                                              reference_dir / 'msdial_msms_meta.tsv.gz')),
+        # The MS1 compound database: NPAtlas, the supplemental table and
+        # COCONUT merged, with referenced organisms and the hit filters'
+        # chemistry (scripts/build_compound_db.py; see compounds.py). The
+        # search reads only this.
+        'COMPOUNDS_DIR': _path('MPACT_COMPOUNDS_DIR', reference_dir / 'compounds'),
+        # Compiled MS/MS reference libraries (scripts/build_msms_library.py),
+        # one directory each. A run is searched against the libraries of its
+        # ion mode that the viewer may use; see msmslib.py.
+        'MSMS_DIR': _path('MPACT_MSMS_DIR', reference_dir / 'msms'),
         # Parse the atlas's structures at startup so substructure search is warm.
         'PREWARM': _bool('MPACT_PREWARM', True),
 
@@ -131,6 +133,11 @@ def _resolve():
         # which is a client-supplied header and a lie whenever the app is
         # reachable directly.
         'TRUST_PROXY': _bool('MPACT_TRUST_PROXY', False),
+        # Without email accounts there are no roles, and everyone is
+        # 'internal'. 'cms' gives everyone the CMS members' internal MS/MS
+        # libraries instead: only for a private machine of the group's own.
+        'ROLE_WITHOUT_ACCOUNTS': os.environ.get('MPACT_ROLE_WITHOUT_ACCOUNTS',
+                                                'internal').strip().lower(),
 
         # --- email accounts (MPACT_AUTH=email; see accounts.py) ----------
         # Addresses at these domains (and their subdomains) are internal.

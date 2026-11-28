@@ -322,6 +322,25 @@ def test_hit_filters_narrow_the_table(client, completed_run):
         assert len(subset) < len(ids), spec
 
 
+def test_the_hit_filter_scope(client, completed_run):
+    both = {row[0] for row in _hit_table(client, completed_run, {'name': 'mycin'})['rows']}
+    ms1 = {row[0] for row in
+           _hit_table(client, completed_run, {'name': 'mycin', 'scope': 'ms1'})['rows']}
+    # This run has no MS/MS search, so its only hits are MS1 hits.
+    assert ms1 == both and ms1
+    response = client.post(f'/api/runs/{completed_run}/features',
+                           json={'limit': 0, 'hit_filter': {'name': 'mycin', 'scope': 'ms2'}})
+    assert response.status_code == 422
+    # Mass matches are not judged by an MS2-only filter.
+    import json
+    compound = next(iter(ms1))
+    matches = client.get(f'/api/runs/{completed_run}/feature/matches',
+                         params={'compound': compound,
+                                 'filter': json.dumps({'name': 'mycin', 'scope': 'ms2'})}
+                         ).json()['matches']
+    assert matches and all('passes' not in match for match in matches)
+
+
 def test_hit_criteria_apply_to_the_same_hit(client, completed_run):
     name = {row[0] for row in _hit_table(client, completed_run, {'name': 'mycin'})['rows']}
     epoxide = {row[0] for row in
@@ -357,8 +376,10 @@ def test_matches_report_whether_they_pass_the_hit_filter(client, completed_run):
                          params={'compound': compound,
                                  'filter': json.dumps({'name': 'mycin'})}).json()['matches']
     assert any(match['passes'] for match in matches)
-    assert all(match['passes'] == ('mycin' in (match['compound_name'] or '').lower())
-               for match in matches)
+    # The name filter reads synonyms too, and a match carries them to show why.
+    named = lambda match: any('mycin' in name.lower() for name in
+                              [match['compound_name'] or '', *match['synonyms']])
+    assert all(match['passes'] == named(match) for match in matches)
     assert all('siderophore' in match for match in matches)
 
 
@@ -561,7 +582,55 @@ def test_the_export_names_each_features_best_match(client, completed_run):
         client, completed_run, sort='m/z', hit_filter={'name': 'mycin'})
     assert 0 < len(filtered_rows) < len(rows)
     at = filtered_header.index('ms1_top_match')
-    assert all('mycin' in row[at].lower() or not row[at] for row in filtered_rows)
+    import json
+    for row in [row for row in filtered_rows if row[at]][:5]:
+        listed = client.get(f'/api/runs/{completed_run}/feature/matches',
+                            params={'compound': row[0],
+                                    'filter': json.dumps({'name': 'mycin'})}).json()['matches']
+        assert row[at] in {m['compound_name'] for m in listed if m['passes']}
+
+
+def test_search_settings_change_without_running_again(client, completed_run):
+    if not client.get('/api/health').json()['npatlas']:
+        pytest.skip('the compound database is not installed')
+    url = f'/api/runs/{completed_run}/searchsettings'
+    before = client.get(url).json()
+    assert not before['changed'] and before['mode'] == 'pos'
+    assert before['settings']['search_adducts'] == ['[M+H]+', '[M+Na]+']
+    assert [form['label'] for form in before['forms']['forms']][0] == '[M+H]+'
+    searched = client.post(f'/api/runs/{completed_run}/dbsearch').json()
+
+    changed = client.put(url, json={'ppmthresh': 2, 'search_adducts': ['[M+H]+']})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()['changed']
+    assert changed.json()['settings'] == {'ppmthresh': 2, 'search_adducts': ['[M+H]+'],
+                                          'msms_min_fragments': 4,
+                                          'msms_min_fragments_analogue': 6}
+    narrower = client.post(f'/api/runs/{completed_run}/dbsearch').json()
+    assert (narrower['ppm_threshold'], narrower['ions']) == (2, ['[M+H]+'])
+    assert narrower['matched'] < searched['matched']
+    # A feature's matches use the new window too.
+    table = client.post(f'/api/runs/{completed_run}/features',
+                        json={'limit': 1, 'sort': 'hits', 'descending': True}).json()
+    matches = client.get(f'/api/runs/{completed_run}/feature/matches',
+                         params={'compound': table['rows'][0][0]}).json()
+    assert matches['ppm_threshold'] == 2
+    assert all(m['ppm'] < 2 and m['adduct'] == '[M+H]+' for m in matches['matches'])
+
+    # Forms of the other mode, and nonsense, are refused.
+    assert client.put(url, json={'ppmthresh': 5, 'search_adducts': ['[M-H]-']}).status_code == 422
+    assert client.put(url, json={'ppmthresh': 0}).status_code == 422
+    assert client.put(url, json={'ppmthresh': 5, 'taxon': 'Bacteria'}).status_code == 422
+    assert client.put(url, json={'ppmthresh': 5, 'msms_min_fragments': 0}).status_code == 422
+    fragments = client.put(url, json={'ppmthresh': 5, 'msms_min_fragments': 3,
+                                      'msms_min_fragments_analogue': 6}).json()['settings']
+    assert (fragments['msms_min_fragments'], fragments['msms_min_fragments_analogue']) == (3, 6)
+
+    # Set back as they were (the fixture's run is shared by later tests).
+    back = client.put(url, json=before['settings']).json()
+    assert back['settings'] == before['settings']
+    again = client.post(f'/api/runs/{completed_run}/dbsearch').json()
+    assert again['matched'] == searched['matched']
 
 
 def test_selected_features_export_whether_or_not_they_passed_filtering(client, completed_run):

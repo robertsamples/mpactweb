@@ -620,7 +620,7 @@ export function createDetailsRail({ onCollapse, onOpenFeatureInfo } = {}) {
 
   function atlasSource(result, onShow) {
     if (result.status !== 'fulfilled') {
-      return { key: 'npatlas', label: 'NPAtlas', items: [], empty: result.reason.message };
+      return { key: 'npatlas', label: 'Compounds', items: [], empty: result.reason.message };
     }
     const payload = result.value;
     const filtered = payload.matches.some((match) => match.passes !== undefined);
@@ -630,7 +630,7 @@ export function createDetailsRail({ onCollapse, onOpenFeatureInfo } = {}) {
     const byScore = scored ? [...payload.matches].sort((a, b) =>
       (b.score ?? -1) - (a.score ?? -1) || a.ppm - b.ppm) : null;
     return {
-      key: 'npatlas', label: 'NPAtlas', items: payload.matches, onShow,
+      key: 'npatlas', label: 'Compounds', items: payload.matches, onShow,
       sorts: scored ? [['ppm', 'ppm'], ['score', 'score']] : null,
       order: (sort) => (sort === 'score' && byScore ? byScore : payload.matches),
       empty: `No match within ${payload.ppm_threshold} ppm of m/z ${num(payload.mz, 4)}.`,
@@ -646,8 +646,12 @@ export function createDetailsRail({ onCollapse, onOpenFeatureInfo } = {}) {
          `${num(match.compound_accurate_mass, 4)} Da`, `${num(match.ppm, 2)} ppm`],
         [fragmentSummary(match.fragments, 'Fragments: '),
          typeof match.score === 'number' ? `score ${num(match.score, 2)}` : ''],
-        [`${match.genus || ''} ${match.origin_species || ''}`.trim(),
-         match.source_database && match.source_database !== 'NPAtlas' ? match.source_database : ''],
+        // The first referenced organism, and how many more there are.
+        [`${match.genus || ''} ${match.origin_species || ''}`.trim()
+          + (match.organisms > 1 ? ` (+${match.organisms - 1} more)` : ''),
+         match.source_database || ''],
+        // The name filter searches these too.
+        [(match.synonyms || []).length ? `Also: ${match.synonyms.slice(0, 4).join('; ')}` : ''],
       ],
       tags: (match) => [...(match.warheads || []), match.siderophore ? 'Siderophore' : '',
                         match.conjugated ? `${match.conjugated} conjugated atoms` : ''],
@@ -657,7 +661,7 @@ export function createDetailsRail({ onCollapse, onOpenFeatureInfo } = {}) {
   function msmsSource(payload, onShow) {
     const filtered = payload.matches.some((match) => match.passes !== undefined);
     return {
-      key: 'msms', label: 'MS-DIAL', items: payload.matches, onShow,
+      key: 'msms', label: 'MS/MS library', items: payload.matches, onShow,
       empty: payload.has_spectrum ? `No match with cosine ≥ ${payload.min_score}.`
                                   : 'No MS/MS spectrum searched.',
       first: (items) => (filtered ? Math.max(0, items.findIndex((match) => match.passes)) : 0),
@@ -672,6 +676,10 @@ export function createDetailsRail({ onCollapse, onOpenFeatureInfo } = {}) {
          match.feature_ion ? `as ${match.feature_ion}` : ''],
         [fragmentSummary(match.fragments, 'Fragments: ')],
         [match.ontology],
+        [`${match.genus || ''} ${match.origin_species || ''}`.trim()
+          + (match.organisms > 1 ? ` (+${match.organisms - 1} more)` : '')],
+        [match.source, match.collisionenergy ? `CE ${match.collisionenergy}` : '',
+         (payload.libraries || []).length > 1 ? match.library : ''],
       ],
       tags: (match) => [...(match.warheads || []), match.siderophore ? 'Siderophore' : '',
                         match.conjugated ? `${match.conjugated} conjugated atoms` : ''],

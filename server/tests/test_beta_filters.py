@@ -188,27 +188,47 @@ def _outputs(tmp_path, masses):
     return ids
 
 
-def test_negative_mode_matches_by_the_negative_ions():
-    atlas = _atlas()
-    as_anion = featuredata.matches_for_mass(atlas, 180.06339 - 1.007276, 10, ['[M-H]-', '[M+Cl]-'])
+@pytest.fixture
+def atlas_db(tmp_path, monkeypatch):
+    """``_atlas()`` compiled as the compound database, installed."""
+    from app import compounds, config
+    from app.plotdata import hits
+    atlas = _atlas().reset_index()
+    atlas['compound_inchikey'] = [f'{c * 14}-AAAAAAAAAA-N' for c in 'ABCD']
+    atlas.to_csv(tmp_path / 'npatlas.tsv', sep='\t', index=False)
+    compounds.build(tmp_path / 'compounds', npatlas=tmp_path / 'npatlas.tsv', workers=1,
+                    log=lambda *_: None)
+    monkeypatch.setattr(config, 'COMPOUNDS_DIR', tmp_path / 'compounds')
+    compounds.forget()
+    hits._REFERENCES.clear()
+    yield
+    compounds.forget()
+    hits._REFERENCES.clear()
+
+
+NEGATIVE = {'ionmode': 'neg', 'search_adducts': ['[M-H]-', '[M+Cl]-']}
+
+
+def test_negative_mode_matches_by_the_negative_ions(atlas_db):
+    as_anion = featuredata.matches_for_mass(NEGATIVE, 180.06339 - 1.007276, 10)
     assert [(m['compound_name'], m['adduct']) for m in as_anion] == [('a', '[M-H]-')]
-    chloride = featuredata.matches_for_mass(atlas, 300.1 + 34.969402, 10, ['[M-H]-', '[M+Cl]-'])
+    chloride = featuredata.matches_for_mass(NEGATIVE, 300.1 + 34.969402, 10)
     assert [(m['compound_name'], m['adduct']) for m in chloride] == [('b', '[M+Cl]-')]
     # The same mass means nothing as a positive ion.
-    assert featuredata.matches_for_mass(atlas, 180.06339 - 1.007276, 10) == []
+    assert featuredata.matches_for_mass({}, 180.06339 - 1.007276, 10) == []
 
 
-def test_the_general_search_counts_what_the_vendored_one_counts(tmp_path):
-    atlas = _atlas()
+def test_the_general_search_counts_what_the_vendored_one_counts(tmp_path, atlas_db):
+    from app.plotdata import hits
     masses = [181.070666, 323.089218, 500.0, 265.082276, 421.207276]
     _outputs(tmp_path, masses)
-    dbsearch.search_npatlas(tmp_path, 'x', atlas, 10)
+    dbsearch.search_npatlas(tmp_path, 'x', _atlas(), 10)
     vendored = pd.read_csv(tmp_path / 'iondict.csv', index_col=0)['hits']
 
     _outputs(tmp_path, masses)
     from app.core import csvcache
     csvcache.invalidate()
-    searched, matched = featuredata.search_atlas(tmp_path, 'x', atlas, 10, ions.LEGACY_SEARCH)
+    searched, matched = featuredata.search_atlas(tmp_path, 'x', hits.reference({}), 10)
     general = pd.read_csv(tmp_path / 'iondict.csv', index_col=0)['hits']
 
     pd.testing.assert_series_equal(vendored, general)
@@ -398,13 +418,52 @@ def test_the_attribution_table_can_be_downloaded(client, beta_run):
     assert body.startswith('Compound,m/z,Retention time (min),adduct_form,is_main')
 
 
-def test_a_negative_mode_run_searches_as_anions_and_has_no_msms_search(client):
+def test_a_negative_mode_run_searches_as_anions_and_uses_the_negative_msms_library(
+        client, tmp_path, monkeypatch):
+    from app import config, msmslib
     run_id = _run(client, ionmode='neg')
     searched = client.post(f'/api/runs/{run_id}/dbsearch', json={})
     assert searched.status_code == 200, searched.text
     assert searched.json()['ions'] == ['[M-H]-', '[M+Cl]-']
-    msms = client.post(f'/api/runs/{run_id}/msmssearch', json={})
-    assert msms.status_code == 422 and 'positive-mode' in msms.json()['detail']
+
+    def library(name, access, records):
+        source = tmp_path / f'{name}.msp'
+        source.write_text('\n'.join(
+            f'NAME: {title}\nPRECURSORMZ: {precursor}\nPRECURSORTYPE: {kind}\n'
+            f'IONMODE: Negative\nINCHIKEY: {title.upper() * 3}-X-N\nNum Peaks: 3\n'
+            '80\t40\n120\t100\n161\t30\n' for title, precursor, kind in records))
+        msmslib.build(source, tmp_path / 'msms', name, label=name, access=access,
+                      log=lambda *_: None)
+
+    # Without a negative-mode library there is no MS/MS search for the run,
+    # whatever positive-mode libraries the server has.
+    monkeypatch.setattr(config, 'MSMS_DIR', tmp_path / 'msms')
+    msmslib.forget()
+    table = client.post(f'/api/runs/{run_id}/features', json={'limit': 1}).json()
+    assert table['msms_available'] is False
+    missing = client.post(f'/api/runs/{run_id}/msmssearch', json={})
+    assert missing.status_code == 503 and 'negative-mode' in missing.json()['detail']
+
+    # An internal library alone is still none, except for a CMS member.
+    library('internal_neg', 'cms', [('Delta', 299.0855, '[M-H]-')])
+    assert client.post(f'/api/runs/{run_id}/features',
+                       json={'limit': 1}).json()['msms_available'] is False
+    monkeypatch.setattr(config, 'ROLE_WITHOUT_ACCOUNTS', 'cms')
+    table = client.post(f'/api/runs/{run_id}/features', json={'limit': 1}).json()
+    assert table['msms_available'] is True and table['msms_libraries'] == ['internal_neg']
+    monkeypatch.setattr(config, 'ROLE_WITHOUT_ACCOUNTS', 'internal')
+
+    # With a public one, the run is searched against it.
+    library('public_neg', 'public', [('Delta', 299.0855, '[M-H]-'),
+                                     ('Epsilon', 445.0, '[M+HCOO]-')])
+    table = client.post(f'/api/runs/{run_id}/features', json={'limit': 1}).json()
+    assert table['msms_available'] is True and table['msms_libraries'] == ['public_neg']
+    found = client.post(f'/api/runs/{run_id}/msmssearch', json={'match_precursor': False})
+    assert found.status_code == 200, found.text
+    assert found.json()['searched'] > 0 and found.json()['libraries'] == ['public_neg']
+    health = client.get('/api/health').json()
+    assert 'neg' in health['msms_modes'] and health['msms'] is True
+    msmslib.forget()
 
 
 def test_a_run_without_beta_filters_shows_none_of_their_classes(client):

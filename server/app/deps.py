@@ -37,15 +37,19 @@ def get_session(request: Request, response: Response) -> storage.Session:
 
 
 def get_role(request: Request) -> str:
-    """'internal' or 'external'. Without email accounts there is no
-    outside user to keep anything from, so everyone is internal."""
+    """'cms', 'internal' or 'external'. Without email accounts there is no
+    outside user to keep anything from, so everyone is internal -- or a CMS
+    member, where ``MPACT_ROLE_WITHOUT_ACCOUNTS`` says so (a private lab
+    machine with the internal MS/MS libraries)."""
     account = getattr(request.state, 'account', None)
-    return account['role'] if account is not None else 'internal'
+    if account is not None:
+        return account['role']
+    return 'cms' if config.ROLE_WITHOUT_ACCOUNTS == 'cms' else 'internal'
 
 
 def limits(role):
     """``(max runs, max bytes)`` for a role; 0 means no limit."""
-    if role == 'internal':
+    if accounts.is_internal(role):
         return config.INTERNAL_MAX_RUNS, config.INTERNAL_MAX_STORAGE_MB * 1024 * 1024
     return config.EXTERNAL_MAX_RUNS, config.EXTERNAL_MAX_STORAGE_MB * 1024 * 1024
 
@@ -71,11 +75,12 @@ def get_run(run_id: str, session: storage.Session = Depends(get_session)):
     return run
 
 
-def get_results(run=Depends(get_run)) -> RunResults:
+def get_results(run=Depends(get_run), role: str = Depends(get_role)) -> RunResults:
     """A ``RunResults`` for a completed run.
 
     A run that hasn't finished is a 409, not a 404: the client should keep
-    polling rather than treat the run as gone.
+    polling rather than treat the run as gone. ``msms_access`` says which
+    MS/MS libraries this caller's searches and saved results use.
     """
     status = run.read_status() or {}
     state = status.get('state')
@@ -84,9 +89,11 @@ def get_results(run=Depends(get_run)) -> RunResults:
             status_code=409,
             detail=f'run {run.id} is {state or "not started"}; results are not ready')
     try:
-        return RunResults(run)
+        results = RunResults(run)
     except MissingResults as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    results.msms_access = accounts.msms_access(role)
+    return results
 
 
 def get_file(session: storage.Session, file_id: str, kind=None):

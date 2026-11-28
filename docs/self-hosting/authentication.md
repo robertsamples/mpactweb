@@ -65,9 +65,18 @@ Every account has a role:
 
 | Role | Who | Access |
 |---|---|---|
+| CMS member | Set by an administrator; administrators are CMS members | Everything an internal account has, and the MS/MS search also uses the internal reference libraries |
 | internal | Addresses at `MPACT_INTERNAL_DOMAINS` (subdomains included), or on the collaborator list | All demo datasets, including class datasets; no quota |
 | external | Everyone else | The public demo and their own work, within `MPACT_EXTERNAL_MAX_RUNS` runs and `MPACT_EXTERNAL_MAX_STORAGE_MB` |
 | blocked | Set by an administrator | Cannot sign in |
+
+The internal MS/MS libraries (built with `--access cms`, see
+[reference data](index.md#reference-data)) are searched only for CMS members.
+A search a CMS member runs is shown only to someone who would search the same
+libraries, so nobody else sees its internal matches. Without email accounts
+there are no roles: everyone is internal, and the internal libraries are not
+used unless `MPACT_ROLE_WITHOUT_ACCOUNTS=cms` (for a private machine of the
+group's own).
 
 ### Administration
 

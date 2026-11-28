@@ -12,7 +12,7 @@ the arrow keys move through it.
 1. **Export and flags.** **Export CSV** saves the table as currently filtered
    and sorted. **Export selected** saves only the selected features. Both
    include every per-feature column from the run plus each feature's best
-   NPAtlas and MS/MS library match. With features selected, pick a colour and
+   database and MS/MS library match. With features selected, pick a colour and
    click **Flag** or **Unflag**.
 2. **Display.** **Show filtered-out features** adds the features removed by
    the filters, which are hidden by default. **Plot table rows only** limits
@@ -34,8 +34,8 @@ the arrow keys move through it.
 | Max | Highest group-average abundance |
 | Sets | Biological groups the feature was detected in |
 | FC | Fold change, experimental over control |
-| MS1 hits | Number of NPAtlas compounds within the ppm window |
-| MS2 hits | Number of MS-DIAL library spectra matched (after an MS/MS search) |
+| MS1 hits | Number of database compounds within the ppm window |
+| MS2 hits | Number of library spectra matched (after an MS/MS search) |
 
 Click a heading to sort by it, and again to reverse the order. Clicking **Sel**
 or **Flag** lists selected or flagged features first, with the other sort still
@@ -48,15 +48,22 @@ or hide them (cross). **Clear** resets every filter.
 
 ## Database searches
 
-### MS1 search (Natural Products Atlas)
+### MS1 search (COCONUT and NPAtlas)
 
-The first time you open Feature Info, every feature is matched against the
-[Natural Products Atlas](https://www.npatlas.org) by mass: a compound is a hit
-when its `[M+H]+` or `[M+Na]+` ion is within the ppm threshold set in
-[Analysis Settings](../setup/analysis-settings.md#database-search). The count
-fills the **MS1 hits** column, and the hits themselves, with structures and
-source organisms, appear under **Database matches** in the details panel.
-**Re-search MS1** runs the search again.
+The first time you open Feature Info, every feature is matched by mass against
+one compound database: [COCONUT](https://coconut.naturalproducts.net), the
+[Natural Products Atlas](https://www.npatlas.org) and a supplemental table
+(SIDERITE siderophores and the lab's compound list), with compounds found in
+more than one merged into a single entry. A compound is a hit when one of the
+run's ion forms (`[M+H]+` and `[M+Na]+` by default) is within the ppm
+threshold. The count fills the **MS1 hits** column, and the hits themselves,
+with structures, the databases they come from and source organisms, appear
+under **Compounds** in the details panel. **Re-search MS1** runs the search
+again.
+
+Source organisms come only from referenced records: NPAtlas's own, and the
+LOTUS and MIBiG records kept for a structure. COCONUT's organism lists are not
+used, so many COCONUT compounds have no organism.
 
 When the feature has an MS2 spectrum, each hit also shows how well its formula
 accounts for the fragments. A fragment can only be made of atoms its parent
@@ -82,13 +89,31 @@ apart mostly share the same small fragments. The fragment percentage is most
 useful for ruling a hit out: a formula that explains almost none of a clean
 spectrum is unlikely to be right.
 
+### Search settings
+
+**Search settings…** sets the run's:
+
+- **ppm threshold** (default 10).
+- **Adducts**, the ions a feature is searched as, following the
+  [ion mode](../setup/filtering.md#ion-mode). Positive mode starts with
+  `[M+H]+` and `[M+Na]+`, negative mode with `[M-H]-` and `[M+Cl]-`.
+- **MS/MS matched fragments (min.)**, for a precursor match (default 4) and an
+  analogue (default 6). Fragments are matched peaks more than 1.5 Da from the
+  precursor, so a precursor and its isotopes never count.
+
+**Apply** searches again: MS1, and MS/MS if the run has been searched. Taxa
+are filtered with the hit filters below.
+
 ### MS/MS library search
 
 Available when the run has a [fragment database](../setup/input-files.md#fragment-database).
-**Search MS/MS** compares each feature's MS2 spectrum with the MS-DIAL MS/MS
-library and fills the **MS2 hits** column. Matches appear in the details panel
-under the **MS-DIAL** tab of **Database matches**, and the MS2 spectrum is
-drawn as a mirror plot against the best match.
+**Search MS/MS** compares each feature's MS2 spectrum with the MS/MS reference
+libraries and fills the **MS2 hits** column. A positive-mode run is searched
+against the positive-mode libraries and a negative-mode run against the
+negative-mode ones. CMS members' searches also use the internal libraries.
+Matches appear in the details panel under the **MS/MS library** tab of
+**Database matches**, with the library each spectrum came from, and the MS2
+spectrum is drawn as a mirror plot against the best match.
 
 - **Cosine ≥** (default 0.5): the minimum spectral similarity for a match.
 - **Match precursor** (on by default): only library spectra whose precursor is
@@ -109,12 +134,17 @@ mass, and about one spectrum in ten found a match.
 
 ## Filtering by database match
 
-The hit filters keep a feature when at least one of its NPAtlas hits meets
+The hit filters keep a feature when at least one of its database hits meets
 every criterion you set.
 
-- **Hit name:** part of the compound name.
+The **Hits** switch sets which hits are tested: **MS1** (mass matches),
+**MS2** (MS/MS library matches) or **Either**. It is available once the MS/MS
+search has run.
+
+- **Hit name:** part of the compound name or one of its synonyms.
 - **Taxon:** a taxonomic level and name, such as genus *Streptomyces*. Start
-  typing for suggestions.
+  typing for suggestions. An MS/MS library match has the organisms of the same
+  structure (InChIKey skeleton) in the compound database.
 - **Substructure:** click **Draw** to sketch a structure, or type SMILES or
   SMARTS. Only hits containing that substructure are kept.
 - **Activity:** one or more compound classes.
@@ -129,5 +159,5 @@ features with a *Streptomyces* electrophile hit fall on the volcano plot.
 
 <figure markdown="span">
   ![Feature Info with a feature selected and its details beside the table](../images/feature-info-selected.png)
-  <figcaption markdown="span">Feature Info with one feature selected. Its details, abundance and NPAtlas matches are shown in the panel on the right.</figcaption>
+  <figcaption markdown="span">Feature Info with one feature selected. Its details, abundance and database matches are shown in the panel on the right.</figcaption>
 </figure>

@@ -287,7 +287,7 @@ class AccountUpdate(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     email: str = Field(max_length=320)
-    role: Optional[Literal['internal', 'external', 'blocked']] = None
+    role: Optional[Literal['cms', 'internal', 'external', 'blocked']] = None
     reset_role: bool = False
     approve: bool = False
 
@@ -296,6 +296,26 @@ class AllowlistEntry(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     entry: str = Field(max_length=320)
+
+
+class SearchSettings(BaseModel):
+    """A run's database search settings, changed after the run from
+    Feature Info: the ppm window, the ion forms, and the fragments an MS/MS
+    match needs with and without a precursor match."""
+    model_config = ConfigDict(extra='forbid')
+
+    ppmthresh: float = Field(gt=0, le=1000)
+    search_adducts: list[str] = Field(default_factory=list, max_length=40)
+    msms_min_fragments: int = Field(4, ge=1, le=50)
+    msms_min_fragments_analogue: int = Field(6, ge=1, le=50)
+
+    @field_validator('search_adducts')
+    @classmethod
+    def known_forms(cls, value):
+        unknown = [label for label in value if not ions.known(label)]
+        if unknown:
+            raise ValueError(f'unknown ion forms: {", ".join(unknown)}')
+        return value
 
 
 class FileOut(BaseModel):

@@ -42,6 +42,7 @@ import { exportFeatures, exportSelected } from '../export.js';
 import { flagControls, flags, showFlagsToggle, toggleFlag } from '../flags.js';
 import { selection, store } from '../state.js';
 import { clear, debounce, el, num, settle, toast } from '../util.js';
+import { showSearchSettings } from './searchsettings.js';
 import { openSketcher } from './sketcher.js';
 import { taxonPicker } from './taxonpicker.js';
 
@@ -59,8 +60,12 @@ const DEFAULT_CHROMOPHORE_MIN = 14;
 
 const emptyHitFilter = () => ({
   name: '', taxon: { level: 'genus', value: '' }, substructure: '',
-  activity: [], chromophore_min: DEFAULT_CHROMOPHORE_MIN,
+  activity: [], chromophore_min: DEFAULT_CHROMOPHORE_MIN, scope: 'both',
 });
+
+// The hits a hit filter applies to, left to right on the scope switch.
+const SCOPES = ['ms1', 'both', 'ms2'];
+const SCOPE_LABELS = { ms1: 'MS1', both: 'Either', ms2: 'MS2' };
 
 const hitFilterActive = (spec) => Boolean(spec.name.trim() || spec.taxon.value.trim()
   || spec.substructure || spec.activity.length);
@@ -692,6 +697,11 @@ export function buildFeatureInfoView() {
       loadedRun = id;
       loadedOptions = options;
       rowsVersion += 1;
+      // An MS2 scope on a run with no MS/MS search: back to either, again.
+      if (syncScope() && hitFilterActive(query.hit_filter)) {
+        load({ keepScroll });
+        return;
+      }
     } catch (error) {
       if (mine !== loadToken) return;
       loadedRun = null;
@@ -773,7 +783,7 @@ export function buildFeatureInfoView() {
     toolbar.append(showFlagsToggle());
 
     toolbar.append(el('button', {
-      class: 'collapse-toggle', type: 'button', text: filtersOpen ? '▾' : '▸',
+      class: 'collapse-toggle', type: 'button', text: filtersOpen ? '▾' : '▸', title: 'Filters',
       on: { click: (event) => {
         filtersOpen = !filtersOpen;
         rememberFilters(filtersOpen);
@@ -798,8 +808,14 @@ export function buildFeatureInfoView() {
   function buildSearchRow() {
     clear(searchRow);
     const health = store.get('health') || {};
-    if (health.npatlas !== false) searchRow.append(searchButton());
-    if (health.msms && table && table.has_fragments) {
+    if (health.npatlas !== false) {
+      searchRow.append(searchButton(), el('button', {
+        class: 'btn small', type: 'button', text: 'Search settings…',
+        on: { click: () => showSearchSettings(runId(), { onSaved: searchAgain }) },
+      }));
+    }
+    // msms_available: this server has a library for the run's ion mode.
+    if (health.msms && table && table.has_fragments && table.msms_available !== false) {
       const button = el('button', {
         class: 'btn small', type: 'button',
         text: table.msms_searched ? 'Re-search MS/MS' : 'Search MS/MS',
@@ -866,6 +882,58 @@ export function buildFeatureInfoView() {
     hitBar.append(taxonFilter(spec));
     if (chemistry) hitBar.append(substructureFilter(spec));
     hitBar.append(activityFilter(spec, chemistry));
+    hitBar.append(scopeFilter(spec));
+  }
+
+  // MS1 hits, MS2 hits, or either (the middle).
+  // Three stops: the chosen one is a labelled pill, the others dots.
+  let scopeSwitch = null;
+
+  function scopeFilter(spec) {
+    const choose = (scope) => {
+      if (scope === spec.scope || node.classList.contains('disabled')) return;
+      spec.scope = scope;
+      show();
+      load({ keepScroll: false });
+    };
+    const stops = SCOPES.map((scope) => el('button', {
+      type: 'button', class: `scope-stop scope-${scope}`, role: 'radio',
+      title: SCOPE_LABELS[scope], on: { click: () => choose(scope) },
+    }));
+    const node = el('div', {
+      class: 'scope-switch', role: 'radiogroup', tabIndex: 0,
+      on: { keydown: (event) => {
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const next = SCOPES[SCOPES.indexOf(spec.scope) + step];
+        if (next) choose(next);
+      } },
+    }, stops);
+    const show = () => stops.forEach((stop, i) => {
+      const active = SCOPES[i] === query.hit_filter.scope;
+      stop.classList.toggle('active', active);
+      stop.setAttribute('aria-checked', String(active));
+      stop.textContent = active ? SCOPE_LABELS[SCOPES[i]] : '';
+    });
+    scopeSwitch = { node, stops, show };
+    show();
+    syncScope();
+    return el('div', { class: 'hit-field hit-scope' }, [el('span', { text: 'Hits' }), node]);
+  }
+
+  /** Without an MS/MS search there are only MS1 hits to filter. */
+  function syncScope() {
+    if (!scopeSwitch) return false;
+    const searched = Boolean(table && table.msms_searched);
+    scopeSwitch.node.classList.toggle('disabled', !searched);
+    for (const stop of scopeSwitch.stops) stop.disabled = !searched;
+    if (!searched && query.hit_filter.scope !== 'both') {
+      query.hit_filter.scope = 'both';
+      scopeSwitch.show();
+      return true;
+    }
+    return false;
   }
 
   function taxonFilter(spec) {
@@ -966,7 +1034,7 @@ export function buildFeatureInfoView() {
 
   function searchButton() {
     if ((store.get('health') || {}).npatlas === false) {
-      return el('span', { class: 'muted', text: 'NPAtlas not installed' });
+      return el('span', { class: 'muted', text: 'Compound database not installed' });
     }
     const button = el('button', {
       class: 'btn small', type: 'button',
@@ -991,6 +1059,25 @@ export function buildFeatureInfoView() {
     }
   }
 
+  /** After the search settings change: the MS1 search again, and the MS/MS
+   *  search too if the run has one, since its precursor window and ion
+   *  forms come from the same settings. */
+  async function searchAgain() {
+    const searchedMsms = table && table.msms_searched;
+    await runSearch(null);
+    if (!searchedMsms) return;
+    store.set({ busy: 'Searching MS/MS' });
+    try {
+      await api.msmsSearch(runId(), msmsOptions);
+      store.set({ msmsVersion: (store.get('msmsVersion') || 0) + 1 });
+      await load({ keepScroll: true });
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      store.set({ busy: null });
+    }
+  }
+
   async function runMsmsSearch(button) {
     button.disabled = true;
     store.set({ busy: 'Searching MS/MS' });
@@ -1000,6 +1087,7 @@ export function buildFeatureInfoView() {
       // features have a spectrum, and how few of those a library compound.
       const without = result.features - result.searched;
       toast(`MS/MS: ${result.matched} of ${result.searched} spectra matched`
+            + ((result.libraries || []).length ? ` (${result.libraries.join(' + ')})` : '')
             + (without > 0 ? ` · ${without.toLocaleString()} of ${result.features.toLocaleString()} `
                              + 'features have no usable spectrum' : '')
             + (typeof result.with_candidates === 'number'
