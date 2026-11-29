@@ -391,6 +391,54 @@ def test_upset_reports_set_totals(client, completed_run):
     assert set(body['totals']) == set(body['categories'])
     assert all(body['totals'][name] >= 0 for name in body['categories'])
     assert sum(body['totals'].values()) > 0
+    # Each combination carries its features, once each, for selecting them.
+    ids = [compound for row in body['intersections'] for compound in row['ids']]
+    assert len(ids) == len(set(ids)) == body['total']
+    assert all(len(row['ids']) == row['size'] for row in body['intersections'])
+
+
+def test_heatmap_follows_the_table_rows(client, completed_run):
+    full = client.post(f'/api/runs/{completed_run}/plots/heatmap', json={}).json()
+    some = sorted(full['features'])[:40]
+    body = client.post(f'/api/runs/{completed_run}/plots/heatmap', json={'ids': some}).json()
+    assert body['table_rows'] and body['shape'][0] == 40
+    assert sorted(body['features']) == some
+    assert not full['table_rows']
+
+
+def test_cvplot_reports_multimodality(client, completed_run):
+    body = client.post(f'/api/runs/{completed_run}/plots/cvplot', json={}).json()
+    scores = body['scores']
+    assert 0 <= scores['multimodality'] < 100
+    assert scores['overall'] == pytest.approx(
+        scores['reproducibility'] * (1 - scores['skewness'] / 100)
+        * (1 - scores['multimodality'] / 100), rel=1e-6)
+    histogram = body['histogram']
+    assert len(histogram['edges']) == len(histogram['complete']) + 1 == len(histogram['missing']) + 1
+    assert [peak['missing'] for peak in body['missing_peaks']] == [1, 2]
+
+
+def test_loadings_carry_every_feature(client, completed_run):
+    body = client.post(f'/api/runs/{completed_run}/plots/ordination',
+                       json={'method': 'PCA', 'view': 'Loadings'}).json()
+    points = body['points']
+    assert len(points['ids']) == len(points['x']) == len(points['y']) == len(points['mz'])
+    assert len(points['ids']) >= len(body['loadings'])
+    assert any(value is not None for value in points['mz'])
+
+
+def test_massdefect_reference_for_the_runs_ion_mode(client, completed_run):
+    from app import config
+    response = client.get(f'/api/runs/{completed_run}/massdefect/reference')
+    if not Path(config.MASSDEFECT_REFERENCE_PATH).exists():
+        assert response.status_code == 404
+        return
+    body = response.json()
+    assert body['ion'] == '[M+H]+' and body['levels'] == [0.5, 0.8, 0.95]
+    names = [entry['name'] for entry in body['classes']]
+    assert 'Terpenoids' in names and 'Nucleosides' in names
+    assert all(len(entry['regions']) == 3 and entry['regions'][0].startswith('M')
+               for entry in body['classes'])
 
 
 def test_unknown_plot_is_404(client, completed_run):

@@ -3,9 +3,58 @@
  * views from Feature Info. */
 
 import { num } from '../util.js';
-import { axisTitle, baseLayout, draw, imageFormat, message } from './base.js';
+import { HIGHLIGHT, axisTitle, baseLayout, draw, imageFormat, message } from './base.js';
 
-export function cvplot(surface, payload) {
+/** Dotted lines where a missing injection puts a sample's CV, labelled with
+ *  how many are missing. */
+function missingPeakMarks(payload, xmax) {
+  const peaks = payload.missing_peaks || [];
+  return {
+    shapes: peaks.map((peak) => ({
+      type: 'line', xref: 'x', yref: 'paper', x0: peak.cv, x1: peak.cv, y0: 0, y1: 1,
+      line: { color: '#9a4a3a', width: 1, dash: 'dot' }, layer: 'below',
+    })),
+    annotations: peaks.map((peak) => ({
+      // Kept inside the axis: Plotly hides an annotation past its end, and
+      // the last peak is the end of the CV axis.
+      x: xmax ? Math.min(peak.cv, xmax) : peak.cv,
+      xref: 'x', y: 1, yref: 'paper', yanchor: 'bottom', showarrow: false,
+      text: `${peak.missing} missing`, font: { size: 10, color: '#7a3a2c' },
+      // A peak at the right edge (all but one missing) labels inwards.
+      xanchor: xmax && peak.cv > xmax * 0.95 ? 'right' : 'center',
+    })),
+  };
+}
+
+function cvHistogram(surface, payload) {
+  const { edges, complete, missing } = payload.histogram;
+  const mids = edges.slice(0, -1).map((edge, i) => (edge + edges[i + 1]) / 2);
+  const width = edges[1] - edges[0];
+  const bar = (name, counts, colour) => ({
+    type: 'bar', name, x: mids, y: counts, width, marker: { color: colour, line: { width: 0 } },
+    hovertemplate: `${name}<br>median CV %{x:.3f}<br>%{y} features<extra></extra>`,
+  });
+  const marks = missingPeakMarks(payload, edges[edges.length - 1]);
+  draw(surface, [bar('Complete', complete, '#3b6fb6'),
+                 bar('Missing replicate', missing, '#d9452b')], baseLayout({
+    barmode: 'stack', bargap: 0,
+    margin: { ...baseLayout().margin, t: 30 },
+    xaxis: { ...baseLayout().xaxis, title: axisTitle('Median CV'),
+             range: [0, edges[edges.length - 1]] },
+    yaxis: { ...baseLayout().yaxis, title: axisTitle('Features'), rangemode: 'tozero' },
+    shapes: [{
+      type: 'line', xref: 'x', yref: 'paper', x0: payload.threshold.cv, x1: payload.threshold.cv,
+      y0: 0, y1: 1, line: { color: 'dimgrey', width: 1 }, layer: 'below',
+    }, ...marks.shapes],
+    annotations: marks.annotations,
+  }), imageFormat('cvplot'));
+}
+
+export function cvplot(surface, payload, context, options = {}) {
+  if (options.view === 'Histogram' && payload.histogram) {
+    cvHistogram(surface, payload);
+    return;
+  }
   const traces = payload.series.map((series) => ({
     type: 'scatter',
     mode: 'lines',
@@ -30,13 +79,16 @@ export function cvplot(surface, payload) {
     });
   }
 
+  const marks = missingPeakMarks(payload, payload.x_range[1]);
   draw(surface, traces, baseLayout({
     // Both curves climb into the top-right corner, so matplotlib's loc='best'
     // drops the key at the bottom right here. Plotly has no 'best'.
     legend: { ...baseLayout().legend, y: 0.03, yanchor: 'bottom' },
+    margin: { ...baseLayout().margin, t: 30 },
     xaxis: { ...baseLayout().xaxis, title: axisTitle(payload.x_label), range: payload.x_range },
     yaxis: { ...baseLayout().yaxis, title: axisTitle(payload.y_label), range: payload.y_range },
-    shapes,
+    shapes: [...shapes, ...marks.shapes],
+    annotations: marks.annotations,
   }), imageFormat('cvplot'));
 }
 
@@ -151,22 +203,83 @@ export function treemap(surface, payload) {
   }), imageFormat('treemap'));
 }
 
+/** The combinations to plot under the Groups popup's settings, largest
+ *  first. `groups` maps a name to 'in' (the combination must include it),
+ *  'out' (its features are left out) or 'any' (it is ignored: its features
+ *  stay, counted under their other groups, so with strains 1 and 2 and
+ *  strain 2 ignored, a feature in both counts as strain 1 only). A feature in
+ *  ignored groups alone belongs to no combination and is not plotted. */
+export function upsetRows(payload, groups) {
+  const state = groups || new Map();
+  const key = JSON.stringify([...state]);
+  if (payload._upsetRows && payload._upsetRows.key === key) return payload._upsetRows.rows;
+
+  const ignored = new Set([...state].filter(([, value]) => value === 'any').map(([name]) => name));
+  const merged = new Map();
+  for (const row of payload.intersections) {
+    const members = row.groups.filter((name) => !ignored.has(name));
+    if (!members.length) continue;
+    let keep = true;
+    for (const [name, value] of state) {
+      if ((value === 'in' && !members.includes(name)) || (value === 'out' && members.includes(name))) {
+        keep = false;
+        break;
+      }
+    }
+    if (!keep) continue;
+    const id = members.join('\u0000');
+    const entry = merged.get(id);
+    if (entry) {
+      entry.size += row.size;
+      entry.ids = entry.ids.concat(row.ids || []);
+    } else {
+      merged.set(id, { groups: members, size: row.size, ids: row.ids || [] });
+    }
+  }
+  const rows = [...merged.values()]
+    .sort((a, b) => b.size - a.size || a.groups.length - b.groups.length);
+  for (const row of rows) row.percent = Math.round((1000 * row.size) / (payload.total || 1)) / 10;
+  payload._upsetRows = { key, rows };
+  return rows;
+}
+
 export function upset(surface, payload, context, options = {}) {
   const limit = options.limit || 30;
-  const rows = payload.intersections.slice(0, limit);
+  const rows = upsetRows(payload, options.groups).slice(0, limit);
   const categories = payload.categories;
-  if (!rows.length || !categories.length) {
+  if (!payload.intersections.length || !categories.length) {
     message(surface, 'No group combinations to show.');
     return;
   }
+  if (!rows.length) {
+    message(surface, 'No group combinations match the Groups filter.');
+    return;
+  }
+
+  // Selected features, as UpSetR draws a query: a bar of their own over each
+  // bar, in the plots' selection yellow, so a selection made on another plot
+  // shows which combinations it falls in.
+  const selected = context.selectedFeatures || new Set();
+  const selectedIn = (ids) => {
+    if (!selected.size || !ids) return 0;
+    let count = 0;
+    for (const id of ids) if (selected.has(id)) count += 1;
+    return count;
+  };
+  const rowSelected = rows.map((row) => selectedIn(row.ids));
+  const groupIds = (name) => payload.intersections
+    .filter((row) => row.groups.includes(name)).flatMap((row) => row.ids || []);
 
   // Classic UpSet layout, matching the `upsetplot` package the desktop uses:
   //   top right   intersection sizes (bars)
   //   bottom right membership matrix (dots joined by a line)
   //   bottom left  set sizes (horizontal bars, growing leftwards)
   // Categories are ordered by set size, largest at the top, and the matrix
-  // rows are banded so a row can be followed across a wide plot.
-  const ordered = [...categories].sort(
+  // rows are banded so a row can be followed across a wide plot. A group in
+  // none of the plotted combinations (left out, ignored, or only in smaller
+  // combinations than these) gets no row.
+  const plotted = new Set(rows.flatMap((row) => row.groups));
+  const ordered = categories.filter((name) => plotted.has(name)).sort(
     (a, b) => (payload.totals[b] || 0) - (payload.totals[a] || 0));
   const rowOf = new Map(ordered.map((name, index) => [name, index]));
 
@@ -228,6 +341,20 @@ export function upset(surface, payload, context, options = {}) {
       xaxis: 'x', yaxis: 'y',
     },
     {
+      type: 'bar',
+      name: 'Selected',
+      x: rows.map((_, i) => i),
+      // None rather than 0: a zero-height bar still draws its outline.
+      y: rowSelected.map((count) => count || null),
+      width: 0.45,
+      marker: { color: HIGHLIGHT.fill, line: { color: HIGHLIGHT.outline, width: 1 } },
+      customdata: rows.map((row, i) => `${rowSelected[i]} of ${row.size} selected`),
+      hovertemplate: '%{customdata}<extra></extra>',
+      showlegend: false,
+      visible: selected.size ? true : false,
+      xaxis: 'x', yaxis: 'y',
+    },
+    {
       type: 'scatter', mode: 'markers',
       x: dotX, y: dotY,
       marker: { size: 10, color: dotOn.map((on) => (on ? '#333' : '#c9c9c9')) },
@@ -253,6 +380,22 @@ export function upset(surface, payload, context, options = {}) {
       xaxis: 'x3', yaxis: 'y3',
     },
   ];
+  if (selected.size) {
+    const counts = ordered.map((name) => selectedIn(groupIds(name)));
+    traces.push({
+      type: 'bar', orientation: 'h',
+      name: 'Selected',
+      x: counts.map((count) => count || null),
+      y: ordered.map((_, index) => index),
+      width: 0.3,
+      marker: { color: HIGHLIGHT.fill, line: { color: HIGHLIGHT.outline, width: 1 } },
+      customdata: ordered.map((name, i) =>
+        `${counts[i]} of ${(payload.totals[name] || 0).toLocaleString()} selected`),
+      hovertemplate: '%{customdata}<extra></extra>',
+      showlegend: false,
+      xaxis: 'x3', yaxis: 'y3',
+    });
+  }
 
   const matrixLeft = 0.3;
   // Row band height scales with the number of sets. A fixed split makes three
@@ -264,6 +407,8 @@ export function upset(surface, payload, context, options = {}) {
     margin: { l: 12, r: 24, t: 26, b: 48 },
     showlegend: false,
     bargap: 0.3,
+    // The selected-feature bars sit over the others rather than beside them.
+    barmode: 'overlay',
     shapes: [...bands, ...connectors],
     // Top: intersection sizes.
     xaxis: { domain: [matrixLeft, 1], anchor: 'y', showticklabels: false,
@@ -288,6 +433,25 @@ export function upset(surface, payload, context, options = {}) {
     yaxis3: { domain: [0, matrixTop], anchor: 'x3', showticklabels: false,
               showgrid: false, zeroline: false, range: [ordered.length - 0.5, -0.5] },
   }), imageFormat('upset'));
+
+  // Clicking a combination (its bar or its column of dots) selects its
+  // features; clicking a group's set-size bar selects every feature in the
+  // group. Ctrl or Shift adds to the selection, as everywhere else.
+  if (surface._plotly && surface.on && context.onSelectFeatures) {
+    surface.removeAllListeners?.('plotly_click');
+    surface.on('plotly_click', (event) => {
+      const point = event.points && event.points[0];
+      if (!point) return;
+      let ids = [];
+      if (point.data.xaxis === 'x3') {
+        ids = groupIds(ordered[Math.round(point.y)]);
+      } else {
+        const row = rows[Math.round(point.x)];
+        ids = row ? row.ids || [] : [];
+      }
+      if (ids.length) context.onSelectFeatures(ids, event.event);
+    });
+  }
 }
 
 export function abundance(surface, payload, options = {}) {

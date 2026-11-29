@@ -64,6 +64,10 @@
   dialog .who { margin-bottom: .1rem; }
   dialog .who span, dialog .quiet { color: var(--muted); }
   dialog a { color: var(--accent); }
+  dialog .orcid { display: inline-flex; margin-left: .3rem; vertical-align: -2px; }
+  dialog .orcid svg { width: 16px; height: 16px; }
+  dialog .website { display: inline-flex; margin-left: .25rem; vertical-align: -2px; }
+  dialog .website svg { width: 14px; height: 14px; }
   dialog header button {
     padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 6px;
     background: none; color: inherit; font: inherit; cursor: pointer;
@@ -98,18 +102,31 @@
 </main>
 
 <dialog id="credits">
+  <!-- The ORCID iD icon, as ORCID provides it (green colourway). -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="orcid-id" viewBox="0 0 256 256"><path fill="#A6CE39" d="M256,128c0,70.7-57.3,128-128,128C57.3,256,0,198.7,0,128C0,57.3,57.3,0,128,0C198.7,0,256,57.3,256,128z"/><path fill="#FFFFFF" d="M86.3,186.2H70.9V79.1h15.4v48.4V186.2z"/><path fill="#FFFFFF" d="M108.9,79.1h41.6c39.6,0,57,28.3,57,53.6c0,27.5-21.5,53.6-56.8,53.6h-41.8V79.1z M124.3,172.4h24.5c34.9,0,42.9-26.5,42.9-39.7c0-21.5-13.7-39.7-43.7-39.7h-23.7V172.4z"/><path fill="#FFFFFF" d="M88.7,56.8c0,5.5-4.5,10.1-10.1,10.1c-5.6,0-10.1-4.6-10.1-10.1c0-5.6,4.5-10.1,10.1-10.1C84.2,46.7,88.7,51.3,88.7,56.8z"/></symbol>
+  </svg>
   <header>
     <h2>Credits</h2>
     <button type="button" id="close-credits">Close</button>
   </header>
 
   <h3>MPACT Web</h3>
-  <p class="who"><strong>Robert M. Samples</strong><span>, Center for Mass Spectrometry, Smith College</span></p>
+  <p class="who"><strong>Robert M. Samples</strong><a class="orcid" href="https://orcid.org/0000-0003-1745-4052"
+     aria-label="View ORCID record - 0000-0003-1745-4052"><svg role="img" aria-label="ORCID iD"><use href="#orcid-id"/></svg></a><a
+     class="website" href="https://www.robertsamples.com/" title="https://www.robertsamples.com/"
+     aria-label="Website - https://www.robertsamples.com/"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
+     stroke-width="1.3"><circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="2.8" ry="6.5"/><path
+     d="M1.5 8h13M2.6 4.5h10.8M2.6 11.5h10.8"/></svg></a><span>, Center for Mass Spectrometry, Smith College</span></p>
   <p>Lead developer. Designed and wrote MPACT Web, and maintains the MPACT analysis
      pipeline.</p>
-  <p class="who"><strong>Yilu Chen</strong><span>, Department of Food Science, University of Massachusetts Amherst</span></p>
+  <p class="who"><strong>Yilu Chen</strong><a class="orcid" href="https://orcid.org/0009-0001-3866-6452"
+     aria-label="View ORCID record - 0009-0001-3866-6452"><svg role="img" aria-label="ORCID iD"><use href="#orcid-id"/></svg></a><span>, Department of Food Science, University of Massachusetts Amherst</span></p>
   <p>Developed the mass defect filter, the adduct and neutral-loss grouping filter, and
      the revised isotope filter.</p>
+  <p class="quiet">MPACT Web is supported by the Smith College Clark Science Center. Yilu
+     Chen's work is supported by NIFA grants 2026-67021-45661 and 2023-67017-40248, USDA ARS
+     3060-21650-002-057-S, and USDA Hatch Multistate MAS00606.</p>
 
   <h3>Original MPACT</h3>
   <p class="who">Robert M. Samples - Algorithms, UI design, and benchmarking.</p>

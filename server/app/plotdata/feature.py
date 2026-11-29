@@ -82,7 +82,7 @@ def _build_filters(spec):
             if required or excluded:
                 filters[index] = SetFilter(required, excluded)
             elif entry.get('allowed'):
-                filters[index] = treefilters.CategoryFilter(frozenset(entry['allowed']))
+                filters[index] = SetFilter(allowed=frozenset(entry['allowed']))
     return filters
 
 
@@ -111,14 +111,26 @@ def _cells(series):
 
 
 class SetFilter:
-    """Every ``required`` token present and no ``excluded`` token."""
+    """Every ``required`` name present, no ``excluded`` name, and (with
+    ``allowed``) at least one of those. The table's Sets cell is a list of
+    names (``_group_cells``); a plain string is split on spaces, as
+    ``treefilters.CategoryFilter`` does."""
 
-    def __init__(self, required, excluded):
-        self.required, self.excluded = required, excluded
+    def __init__(self, required=frozenset(), excluded=frozenset(), allowed=None):
+        self.required, self.excluded, self.allowed = required, excluded, allowed
 
     def matches(self, value):
-        tokens = set(str(value or '').split())
+        tokens = set(value) if isinstance(value, (list, tuple)) else set(str(value or '').split())
+        if self.allowed and not (self.allowed & tokens):
+            return False
         return self.required <= tokens and not (self.excluded & tokens)
+
+
+def _group_cells(results, series):
+    """The Sets column as lists of names, so a group name with a space in
+    it stays one name (``RunResults.group_splitter``)."""
+    split = results.group_splitter()
+    return [split(value) for value in series.tolist()]
 
 
 # The filtered, sorted table for a run and a set of options. Building it is
@@ -234,11 +246,18 @@ def _build_view(results, options, ms2_ids, ms2_stamp=None):
         elif key == 'q':
             values = ([dynamic['q'].get(compound) for compound in compounds]
                       if dynamic is not None else _cells(_unlog(iondict, '-logq')))
+        elif key == 'groups' and key in iondict.columns:
+            values = _group_cells(results, iondict[key])
         elif key in iondict.columns:
             values = _cells(iondict[key])
         else:
             values = [None] * len(iondict)
         cells.append(values)
+    # The names the Sets filter offers: every one in the rows the column
+    # filters start from.
+    groups_cells = cells[[column['key'] for column in TABLE_COLUMNS].index('groups')]
+    categories = sorted({name for names in groups_cells if isinstance(names, list)
+                         for name in names})
     rows = list(zip(*cells))
     filters = _build_filters(options.get('filters'))
     if filters:
@@ -267,7 +286,10 @@ def _build_view(results, options, ms2_ids, ms2_stamp=None):
                 if np.isnan(number):
                     return (1, 0.0)
                 return (0, -number if descending else number)
-            text = '' if value is None else str(value)
+            if isinstance(value, list):
+                text = ', '.join(value)
+            else:
+                text = '' if value is None else str(value)
             if not text:
                 return (1, '')
             return (0, _reverse_text(text.lower()) if descending else text.lower())
@@ -282,8 +304,7 @@ def _build_view(results, options, ms2_ids, ms2_stamp=None):
         'hit_spec': hit_spec,
         'msms_searched': msms_counts is not None,
         'searched': bool('hits' in iondict.columns and iondict['hits'].notna().any()),
-        'categories': treefilters.distinct_category_tokens(
-            iondict['groups'].fillna('').tolist()) if 'groups' in iondict else [],
+        'categories': categories,
         'fdr': {'available': fdr_available, 'dynamic': dynamic is not None,
                 'tests': dynamic['tests'] if dynamic else None,
                 'of': dynamic['of'] if dynamic else None},
@@ -427,10 +448,10 @@ def feature_detail(results, compound):
     if position is None:
         raise UnknownFeature(f'feature {compound!r} is not in this run')
     row = iondict.iloc[position]
-    return {
-        'id': str(row['Compound']),
-        'fields': {str(key): clean(value) for key, value in row.items()},
-    }
+    fields = {str(key): clean(value) for key, value in row.items()}
+    if 'groups' in fields:
+        fields['groups'] = ', '.join(results.group_splitter()(fields['groups']))
+    return {'id': str(row['Compound']), 'fields': fields}
 
 
 def abundance(results, compound):

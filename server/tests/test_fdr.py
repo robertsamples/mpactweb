@@ -51,7 +51,7 @@ def test_the_family_ignores_filters_that_test_the_comparison():
         'filters': {
             'fc': {'min': 2}, 'p': {'max': 0.05}, 'q': {'max': 0.05},
             'm/z': {'min': 100, 'max': 500},
-            'groups': {'required': ['Rumbo', 'media'], 'excluded': ['Tunel', 'Blank']},
+            'groups': {'required': ['Palo Rumbo', 'media'], 'excluded': ['Tunel', 'Blank']},
         },
         'hit_filter': {'name': 'mycin'}, 'sort': 'fc', 'descending': True,
         'include_filtered': True, 'dynamic_fdr': True,

@@ -2,6 +2,7 @@
 
 import csv
 import functools
+import hashlib
 import io
 import json
 import zipfile
@@ -117,7 +118,10 @@ def plot_payload(name: str, options: dict | None = None,
             detail=f'"{spec.title}" needs {missing} enabled; re-run with it turned on')
     options = options or {}
     try:
-        key = (name, json.dumps(options, sort_keys=True, default=str),
+        # Hashed: a "table rows only" request carries every listed id.
+        digest = hashlib.sha256(json.dumps(options, sort_keys=True, default=str)
+                                .encode()).hexdigest()
+        key = (name, digest,
                config.PVCLUST_NBOOT, config.MAX_SCATTER_POINTS, config.MAX_HEATMAP_CELLS,
                config.MAX_HEATMAP_ROWS, _run_stamp(results))
     except (TypeError, ValueError):
@@ -131,6 +135,30 @@ def plot_payload(name: str, options: dict | None = None,
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@functools.lru_cache(maxsize=2)
+def _massdefect_reference(path, stamp):
+    return json.loads(Path(path).read_text())
+
+
+@router.get('/massdefect/reference')
+def massdefect_reference(results: RunResults = Depends(get_results)):
+    """Where each compound class falls on the mass defect plot, as region
+    outlines for this run's ion mode (scripts/build_massdefect_reference.py)."""
+    path = Path(config.MASSDEFECT_REFERENCE_PATH)
+    try:
+        reference = _massdefect_reference(str(path), path.stat().st_mtime_ns)
+    except OSError as exc:
+        raise HTTPException(status_code=404, detail='the mass defect reference is not installed; '
+                            'run scripts/build_massdefect_reference.py') from exc
+    mode = ions.run_mode(results.params())
+    return {
+        'ion': reference['modes'][mode],
+        'levels': reference['levels'],
+        'classes': [{'name': entry['name'], 'colour': entry['colour'], 'count': entry['count'],
+                     'regions': entry['regions'][mode]} for entry in reference['classes']],
+    }
 
 
 @router.post('/features')

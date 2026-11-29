@@ -21,8 +21,9 @@ import { message, plotlyReady } from '../plots/base.js';
 import { fc3d, massdefect, mzrt, quality } from '../plots/scatter.js';
 import { volcano as drawVolcano, volcanoCounts } from '../plots/volcano.js';
 import { dendrogram as drawDendrogram, heatmap as drawHeatmap, samplecorr as drawSamplecorr } from '../plots/matrix.js';
-import { ordination as drawOrdination } from '../plots/ordination.js';
-import { cvplot, treemap, upset } from '../plots/review.js';
+import { loadingCount, ordination as drawOrdination } from '../plots/ordination.js';
+import { cvplot, treemap, upset, upsetRows } from '../plots/review.js';
+import { triStateMenu } from '../components.js';
 import { createNavbar } from '../plots/navbar.js';
 import { buildFeatureInfoView } from './featureinfo.js';
 import { buildDownloadsView } from './downloads.js';
@@ -131,6 +132,15 @@ function plotPanel(spec) {
   let payload = null;
   let loadedKey = null;     // run + options the payload was fetched for
 
+  // The request body. A `tableRows` plot is computed on the server from the
+  // features it is given, so with "Table rows only" on the table's ids go
+  // with it, sorted so the same rows make the same request.
+  const requestOptions = () => {
+    const options = spec.options ? spec.options(state) : {};
+    const ids = spec.tableRows ? tableIds() : null;
+    return ids ? { ...options, ids: [...ids].sort() } : options;
+  };
+
   // Two bars, as the desktop has: the plot's own switcher bar across the top
   // of the graphing window (what is being plotted, and how), and matplotlib's
   // navigation toolbar in a strip directly under the canvas (how you move
@@ -144,7 +154,10 @@ function plotPanel(spec) {
     isSelectionActive: () => Boolean(store.get('selectedFeature') || store.get('selectedSample')),
     // Box and lasso select features on the plots that draw one point per
     // feature. Holding Shift or Ctrl adds the region to the selection.
-    onRegion: spec.featureLevel ? (ids, additive) => {
+    // (`regionSelects(state)` says when a plot that is not always one point
+    // per feature is: the loadings, not the scores.)
+    onRegion: spec.featureLevel || spec.regionSelects ? (ids, additive) => {
+      if (spec.regionSelects && !spec.regionSelects(state)) return;
       if (additive) { if (ids.length) selection.add(ids); }
       else selection.set(ids);
     } : null,
@@ -165,7 +178,10 @@ function plotPanel(spec) {
         const info = spec.info ? spec.info(shown, state) : undefined;
         clear(footer).append(spec.footer(shown, state, info) || el('span'));
       }
-      spec.render(surface, shown, plotContext(), state);
+      const context = plotContext();
+      // A plot that applies the table's rows itself (`tableFilter`) gets them.
+      if (spec.tableFilter) context.tableIds = spec.tableFilter(state) ? tableIds() : null;
+      spec.render(surface, shown, context, state);
     } catch (error) {
       console.error(error);
       message(surface, `Could not draw this plot: ${error.message}`, 'error');
@@ -193,7 +209,7 @@ function plotPanel(spec) {
   const fetchAndDraw = () => {
     const id = runId();
     if (!id) { message(surface, 'Run an analysis to see this plot.'); return Promise.resolve(); }
-    const options = spec.options ? spec.options(state) : {};
+    const options = requestOptions();
     const key = `${id}\u0000${JSON.stringify(options)}`;
     // Asked again for exactly what is already on its way (a quick tab
     // round-trip): wait for that one instead of sending a second.
@@ -238,7 +254,9 @@ function plotPanel(spec) {
 
     clear(toolbar);
     const controls = spec.controls ? spec.controls(state, { fetchAndDraw, redraw }, payload) : [];
-    if (spec.featureLevel) controls.push(tableToggle());
+    if (spec.featureLevel || spec.tableRows || (spec.tableFilter && spec.tableFilter(state))) {
+      controls.push(tableToggle());
+    }
     // Only once something is flagged: until then it is a switch for nothing.
     if ((spec.featureLevel || spec.showsFlags) && flags.count()) {
       controls.push(showFlagsToggle('Show flags'));
@@ -277,11 +295,21 @@ function plotPanel(spec) {
     return node;
   }
 
-  if (spec.featureLevel) {
+  if (spec.featureLevel || spec.tableFilter) {
     store.on('plotFilter', () => {
       if (!node.isConnected || node.offsetParent === null) return;
       buildToolbar();
       redraw();
+    });
+  }
+  if (spec.tableRows) {
+    // Recomputed only while on screen: changing the table's filters from
+    // Feature Info costs nothing here until this plot is next shown, and
+    // `load` then fetches only if the rows are not the ones drawn.
+    store.on('plotFilter', () => {
+      if (!node.isConnected || node.offsetParent === null) return;
+      buildToolbar();
+      load();
     });
   }
   if (spec.featureLevel || spec.showsFlags) {
@@ -312,7 +340,7 @@ function plotPanel(spec) {
   /** Show the panel: refetch only if the run or the server-side options
    *  changed since the last fetch, otherwise redraw what is there. */
   const load = () => {
-    const key = `${runId()}\u0000${JSON.stringify(spec.options ? spec.options(state) : {})}`;
+    const key = `${runId()}\u0000${JSON.stringify(requestOptions())}`;
     if (payload && key === loadedKey) {
       // The bar's switches may have been changed from another view since.
       buildToolbar();
@@ -446,11 +474,7 @@ function summaryPanel() {
       surface.append(el('section', { class: 'section' }, [
         el('h3', {}, [el('span', { text: 'Data quality' }),
                       helpTip('From the CV rarefaction curve.')]),
-        el('div', { class: 'stat-row' }, [
-          stat('Reproducibility', `${payload.scores.reproducibility.toFixed(1)}%`),
-          stat('Skewness', `${payload.scores.skewness.toFixed(1)}%`),
-          stat('Overall', `${payload.scores.overall.toFixed(1)}%`, true),
-        ]),
+        el('div', { class: 'stat-row' }, qualityStats(payload.scores)),
       ]));
     }
 
@@ -490,10 +514,24 @@ function summaryPanel() {
   return { node, load, redraw: () => {}, resize: () => {} };
 }
 
-const stat = (label, value, accent = false) => el('div', { class: 'stat' }, [
+const stat = (label, value, accent = false, hint = null) => el('div', { class: 'stat' }, [
   el('div', { class: `value ${accent ? 'accent' : ''}`, text: String(value) }),
-  el('div', { class: 'label', text: label }),
+  el('div', { class: 'label' }, hint ? [label, ' ', helpTip(hint)] : [label]),
 ]);
+
+const MULTIMODALITY_HINT = 'Share of features in the extra peaks of the median CV distribution. '
+  + 'These are commonly caused by replicate injections where one replicate has a null or '
+  + 'missing value (here, at most 5% of the largest injection of that sample). Overall is '
+  + 'scaled by the share outside them.';
+
+/** The data quality scores, as a row of stats. */
+const qualityStats = (scores) => [
+  stat('Reproducibility', `${scores.reproducibility.toFixed(1)}%`),
+  stat('Skewness', `${scores.skewness.toFixed(1)}%`),
+  scores.multimodality === null || scores.multimodality === undefined ? null
+    : stat('Multimodality', `${scores.multimodality.toFixed(1)}%`, false, MULTIMODALITY_HINT),
+  stat('Overall', `${scores.overall.toFixed(1)}%`, true),
+];
 
 function dataReviewView() {
   return tabbedView({
@@ -513,12 +551,18 @@ function dataReviewView() {
       {
         id: 'cvplot', label: 'CV plot',
         build: () => plotPanel({
-          plot: 'cvplot', render: cvplot,
-          footer: (payload) => el('div', { class: 'stat-row', style: { paddingTop: '10px' } }, [
-            stat('Reproducibility', `${payload.scores.reproducibility.toFixed(1)}%`),
-            stat('Skewness', `${payload.scores.skewness.toFixed(1)}%`),
-            stat('Overall', `${payload.scores.overall.toFixed(1)}%`, true),
-          ]),
+          plot: 'cvplot', initial: { view: 'Cumulative' },
+          // Both views come in one payload; switching only redraws.
+          options: () => ({}),
+          controls: (state, actions) => [
+            control('View', select(['Cumulative', 'Histogram'], state.view, (value) => {
+              state.view = value;
+              actions.redraw();
+            })),
+          ],
+          render: (surface, payload, context, state) => cvplot(surface, payload, context, state),
+          footer: (payload) => el('div', { class: 'stat-row', style: { paddingTop: '10px' } },
+                                  qualityStats(payload.scores)),
         }),
       },
     ],
@@ -532,17 +576,40 @@ function groupAnalysisView() {
       {
         id: 'upset', label: 'Sets',
         build: () => plotPanel({
-          plot: 'upset', tall: true, initial: { limit: 30 },
-          controls: (state, actions) => [
-            control('Max combinations', select([10, 20, 30, 50, 100], state.limit, (value) => {
-              state.limit = Number(value);
-              actions.redraw();
-            })),
-          ],
+          plot: 'upset', tall: true, initial: { limit: 30, groups: new Map() },
+          controls: (state, actions, payload) => {
+            const categories = payload ? payload.categories : [];
+            // A group the run does not have (another run's) is dropped.
+            for (const name of [...state.groups.keys()]) {
+              if (payload && !categories.includes(name)) state.groups.delete(name);
+            }
+            return [
+              el('div', { class: 'bar-field' }, [
+                el('span', {}, ['Groups ', helpTip(
+                  'Ticked: combinations that include the group. Tilde: the group is ignored, '
+                  + 'and its features count under their other groups. Crossed: features in '
+                  + 'the group are left out.')]),
+                triStateMenu({ items: categories, state: state.groups, cycle: ['in', 'any', 'out'],
+                               onChange: () => actions.redraw() }),
+              ]),
+              control('Max combinations', select([10, 20, 30, 50, 100], state.limit, (value) => {
+                state.limit = Number(value);
+                actions.redraw();
+              })),
+            ];
+          },
           render: (surface, payload, context, state) => upset(surface, payload, context, state),
-          footer: (payload) => el('p', { class: 'muted' },
-            [`${payload.intersections.length} distinct group combinations across `
-             + `${payload.total.toLocaleString()} filtered features.`]),
+          footer: (payload, state) => {
+            const matching = upsetRows(payload, state.groups);
+            const features = matching.reduce((sum, row) => sum + row.size, 0);
+            const counts = matching.length === payload.intersections.length
+              ? `${payload.intersections.length} group combinations, `
+                + `${payload.total.toLocaleString()} features`
+              : `${matching.length} of ${payload.intersections.length} group combinations, `
+                + `${features.toLocaleString()} of ${payload.total.toLocaleString()} features`;
+            return el('p', { class: 'muted' },
+              [`${counts}. Click a bar to select its features; Ctrl-click adds to the selection.`]);
+          },
         }),
       },
       {
@@ -550,8 +617,9 @@ function groupAnalysisView() {
         build: () => plotPanel({
           plot: 'samplecorr', tall: true,
           initial: { method: 'Spearman', view: 'Biological Replicates',
-                     use_sample_names: true, colorscheme: 'rocket' },
-          options: (state) => state,
+                     use_sample_names: true, colorscheme: 'rocket', values: false },
+          // The cell values are drawn here; only the rest goes to the server.
+          options: ({ values, ...server }) => server,
           controls: (state, actions, payload) => [
             control('Method', select(payload ? payload.methods : ['Spearman'], state.method,
                                      (value) => { state.method = value; actions.fetchAndDraw(); })),
@@ -564,6 +632,11 @@ function groupAnalysisView() {
             ]),
             control('Colour', select(COLORSCHEMES, state.colorscheme,
                                      (value) => { state.colorscheme = value; actions.fetchAndDraw(); })),
+            el('label', { class: 'check' }, [
+              el('input', { type: 'checkbox', checked: state.values,
+                            on: { change: (e) => { state.values = e.target.checked; actions.redraw(); } } }),
+              el('span', { text: 'Show values' }),
+            ]),
           ],
           render: drawSamplecorr,
         }),
@@ -620,14 +693,16 @@ function multivariateView() {
         plot: 'ordination', tall: true, showsFlags: true,
         // NMDS of the biological replicates (technical replicates averaged)
         // first; both can be changed from the bar.
-        initial: { method: 'NMDS', view: 'Scores', replicates: 'Biological Replicates' },
-        // The selected feature only matters to the loadings (it is always
-        // included there). Sent with the scores as well, it made every
-        // feature selection look like a change of options, and the next
-        // visit to this tab re-requested an ordination that had not changed.
-        options: (state) => (state.view === 'Loadings'
-          ? { ...state, selected_feature: store.get('selectedFeature') }
-          : { ...state }),
+        initial: { method: 'NMDS', view: 'Scores', replicates: 'Biological Replicates',
+                   labels: 25, arrows: false },
+        // Labels and arrows are drawn here; only the fit's options go to the
+        // server. (Every feature's loading comes back, so the selected
+        // feature no longer has to be sent to be included.)
+        options: ({ labels, arrows, ...server }) => server,
+        // Loadings are one point per feature: box and lasso select features,
+        // and "Table rows only" applies.
+        regionSelects: (state) => state.view === 'Loadings',
+        tableFilter: (state) => state.view === 'Loadings',
         controls: (state, actions, payload) => [
           control('Method', select(payload ? payload.methods : [state.method], state.method,
                                    (value) => { state.method = value; actions.fetchAndDraw(); })),
@@ -639,12 +714,25 @@ function multivariateView() {
                                            : [state.replicates],
                                    state.replicates,
                                    (value) => { state.replicates = value; actions.fetchAndDraw(); })),
+          ...(state.view === 'Loadings' ? [
+            control('Labels', select([10, 25, 50, 100], state.labels, (value) => {
+              state.labels = Number(value);
+              actions.redraw();
+            })),
+            el('label', { class: 'check' }, [
+              el('input', { type: 'checkbox', checked: state.arrows,
+                            on: { change: (e) => { state.arrows = e.target.checked; actions.redraw(); } } }),
+              el('span', { text: 'Arrows' }),
+            ]),
+          ] : []),
         ],
-        render: drawOrdination,
-        footer: (payload) => {
+        render: (surface, payload, context, state) => drawOrdination(surface, payload, context, state),
+        footer: (payload, state) => {
           if (payload.view === 'Loadings') {
-            return el('p', { class: 'muted',
-                             text: 'Top features by loading magnitude within the two displayed components.' });
+            const count = loadingCount(payload, tableIds());
+            return el('p', { class: 'muted', text: `${count.toLocaleString()} features. The `
+              + `${Math.min(state.labels, count)} with the largest loadings on these two axes `
+              + 'are labelled with their m/z.' });
           }
           const variance = payload.explained_variance || [];
           return el('p', { class: 'muted' }, [
@@ -660,13 +748,13 @@ function multivariateView() {
   });
 }
 
-function scatterView({ id, label, plot, requires, render, extraControls }) {
+function scatterView({ id, label, plot, requires, render, extraControls, initial = {} }) {
   return tabbedView({
     id, label, group: 'Results', requires,
     tabs: [{
       id, label,
       build: () => plotPanel({
-        plot, tall: true, initial: { guidelines: true }, featureLevel: true,
+        plot, tall: true, initial: { guidelines: true, ...initial }, featureLevel: true,
         options: (state) => ({ guidelines: state.guidelines }),
         controls: extraControls,
         render,
@@ -718,7 +806,7 @@ function heatmapView() {
     tabs: [{
       id: 'heatmap', label: 'Heatmap',
       build: () => plotPanel({
-        plot: 'heatmap', tall: true, showsFlags: true,
+        plot: 'heatmap', tall: true, showsFlags: true, tableRows: true,
         initial: { view: 'Technical Replicates', use_sample_names: true, colorscheme: 'rocket' },
         options: (state) => state,
         controls: (state, actions, payload) => [
@@ -734,7 +822,8 @@ function heatmapView() {
         ],
         render: drawHeatmap,
         footer: (payload) => el('p', { class: 'muted' },
-          [`${payload.shape[0].toLocaleString()} features × ${payload.shape[1]} columns, `
+          [`${payload.shape[0].toLocaleString()} ${payload.table_rows ? 'table rows' : 'features'}`
+           + ` × ${payload.shape[1]} columns, `
            + 'row-scaled and clustered with Ward linkage on Euclidean distance. '
            + ((payload.bin_size || 1) > 1
              ? `Drawn as ${payload.z.length.toLocaleString()} rows: neighbouring features are `
@@ -743,6 +832,40 @@ function heatmapView() {
       }),
     }],
   });
+}
+
+/* The mass defect reference regions, fetched once per run (they depend
+ * only on its ion mode). A run with none installed gets no control. */
+const references = new Map();
+const loadReference = (id) => {
+  if (!references.has(id)) references.set(id, api.massdefectReference(id).catch(() => null));
+  return references.get(id);
+};
+
+function referenceControl(state, actions) {
+  const id = runId();
+  const menu = triStateMenu({ state: state.reference, cycle: ['in'], none: 'None',
+                              empty: 'Loading…', onChange: () => actions.redraw() });
+  const node = el('div', { class: 'bar-field' }, [
+    el('span', {}, ['Reference regions ', helpTip(
+      'Where natural products of each class fall, from the compound database (COCONUT '
+      + 'NPClassifier classes) as the ion this run measures: the smallest regions holding '
+      + '50, 80 and 95% of the class.')]),
+    menu,
+  ]);
+  loadReference(id).then((data) => {
+    if (id !== runId()) return;
+    if (!data) { node.classList.add('hidden'); return; }
+    const names = data.classes.map((entry) => entry.name);
+    for (const name of [...state.reference.keys()]) {
+      if (!names.includes(name)) state.reference.delete(name);
+    }
+    menu.setItems(data.classes.map((entry) => ({ value: entry.name, colour: entry.colour })));
+    const fresh = state.referenceData !== data;
+    state.referenceData = data;
+    if (fresh && state.reference.size) actions.redraw();
+  });
+  return node;
 }
 
 // --------------------------------------------------------------------------
@@ -757,13 +880,16 @@ export function buildResultViews() {
   }));
   registerView(scatterView({
     id: 'massdefect', label: 'Mass Defect', plot: 'massdefect', requires: 'massdefect',
-    render: massdefect,
+    initial: { reference: new Map() },
+    render: (surface, payload, context, state) => massdefect(surface, payload, context, {
+      reference: state.referenceData, chosen: state.reference }),
     extraControls: (state, actions) => [
       el('label', { class: 'check' }, [
         el('input', { type: 'checkbox', checked: state.guidelines,
                       on: { change: (e) => { state.guidelines = e.target.checked; actions.fetchAndDraw(); } } }),
         el('span', { text: 'Mass Defect Guidelines' }),
       ]),
+      referenceControl(state, actions),
     ],
   }));
   registerView(scatterView({

@@ -169,6 +169,20 @@ def ordination_plot(results, options=None):
             for feature, row in subset.iterrows()
         ]
         payload['range'] = [-limit, limit]
+        # Every feature, for the plot to draw as a cloud with the largest
+        # labelled (by m/z, which is shorter than the feature id).
+        both = loadings.iloc[:, :2].to_numpy(dtype=float)
+        ids = [str(feature) for feature in loadings.index]
+        iondict = results.iondict(copy=False)
+        positions = results.feature_positions()
+        mz = iondict['m/z'].to_numpy(dtype=float) if 'm/z' in iondict else None
+        payload['points'] = {
+            'ids': ids,
+            'x': [round(float(v), 5) if np.isfinite(v) else None for v in both[:, 0]],
+            'y': [round(float(v), 5) if np.isfinite(v) else None for v in both[:, 1]],
+            'mz': [round(float(mz[positions[i]]), 4) if mz is not None and i in positions
+                   and np.isfinite(mz[positions[i]]) else None for i in ids],
+        }
         return payload
 
     # Scores view: one series per biological group, plus its ellipse.

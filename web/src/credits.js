@@ -20,8 +20,29 @@ export function citation() {
   ]);
 }
 
-const person = (name, affiliation) => el('p', { class: 'credit-person' }, [
+const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener', text });
+
+/** ORCID's inline form: the green iD icon after the name, linked to the
+ *  record (info.orcid.org/documentation/integration-guide/orcid-id-display-guidelines). */
+const orcid = (id) => el('a', {
+  class: 'orcid', href: `https://orcid.org/${id}`, target: '_blank', rel: 'noopener',
+  'aria-label': `View ORCID record - ${id}`, title: `https://orcid.org/${id}`,
+}, [el('img', { src: '/assets/orcid-id.svg', alt: 'ORCID iD', width: 16, height: 16 })]);
+
+// A globe, drawn in the link colour.
+const GLOBE = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" '
+  + 'stroke-width="1.3"><circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="2.8" ry="6.5"/>'
+  + '<path d="M1.5 8h13M2.6 4.5h10.8M2.6 11.5h10.8"/></svg>';
+
+const website = (href) => el('a', {
+  class: 'website', href, target: '_blank', rel: 'noopener', title: href,
+  'aria-label': `Website - ${href}`, html: GLOBE,
+});
+
+const person = (name, affiliation, { id, site } = {}) => el('p', { class: 'credit-person' }, [
   el('strong', { text: name }),
+  id ? orcid(id) : null,
+  site ? website(site) : null,
   affiliation ? el('span', { class: 'muted', text: `, ${affiliation}` }) : null,
 ]);
 
@@ -38,12 +59,20 @@ export function openCredits() {
       ]),
 
       el('h4', { text: 'MPACT Web' }),
-      person('Robert M. Samples', 'Center for Mass Spectrometry, Smith College'),
+      person('Robert M. Samples', 'Center for Mass Spectrometry, Smith College', {
+        id: '0000-0003-1745-4052', site: 'https://www.robertsamples.com/',
+      }),
       el('p', { text: 'Lead developer. Designed and wrote MPACT Web, and maintains the MPACT '
                       + 'analysis pipeline.' }),
-      person('Yilu Chen', 'Department of Food Science, University of Massachusetts Amherst'),
+      person('Yilu Chen', 'Department of Food Science, University of Massachusetts Amherst',
+             { id: '0009-0001-3866-6452' }),
       el('p', { text: 'Developed the mass defect filter, the adduct and neutral-loss grouping '
                       + 'filter, and the revised isotope filter.' }),
+      el('p', { class: 'muted',
+                text: 'MPACT Web is supported by the Smith College Clark Science Center. Yilu '
+                      + 'Chen\'s work is supported by NIFA grants 2026-67021-45661 and '
+                      + '2023-67017-40248, USDA ARS 3060-21650-002-057-S, and USDA Hatch '
+                      + 'Multistate MAS00606.' }),
 
       el('h4', { text: 'Original MPACT' }),
       el('p', { class: 'credit-line', text: 'Robert M. Samples - Algorithms, UI design, and benchmarking.' }),
@@ -58,11 +87,9 @@ export function openCredits() {
 
       el('p', { class: 'muted credits-foot' }, [
         'Free and open source under GPLv3. Source Code: ',
-        el('a', { href: 'https://github.com/robertsamples/mpact', target: '_blank', rel: 'noopener',
-                  text: 'Core' }),
+        link('https://github.com/robertsamples/mpact', 'Core'),
         ' ',
-        el('a', { href: 'https://github.com/robertsamples/mpactweb', target: '_blank', rel: 'noopener',
-                  text: 'Web' }),
+        link('https://github.com/robertsamples/mpactweb', 'Web'),
       ]),
     ]);
     // Clicking the backdrop closes the dialog.

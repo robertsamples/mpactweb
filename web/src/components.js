@@ -1,6 +1,6 @@
 /* Small shared UI pieces used by more than one view. */
 
-import { el } from './util.js';
+import { clear, el } from './util.js';
 
 /**
  * A disclosure section: a clickable header that shows/hides its body.
@@ -159,4 +159,86 @@ export function makeSplitter(splitter, panel,
     if (onResize) onResize(null);
     if (onCommit) onCommit(null);
   });
+}
+
+/* An open tri-state popup on a plot's bar closes when a click lands outside
+ * it. (Feature Info closes its own the same way.) */
+document.addEventListener('click', (event) => {
+  for (const menu of document.querySelectorAll('.plot-canvas .cat-menu:not(.hidden)')) {
+    if (!menu.parentElement || !menu.parentElement.contains(event.target)) {
+      menu.classList.add('hidden');
+    }
+  }
+});
+
+/**
+ * A button that opens a list of boxes that cycle through states on each
+ * click, as in Feature Info's Sets filter: ticked ('in'), crossed ('out') or
+ * neither. `cycle` lists the states in click order: 'any' (a tilde) is a
+ * fourth one a caller can add, and ['in'] alone makes plain checkboxes.
+ * Items are names, or {value, colour} for a swatch beside the name. `state`
+ * is a Map of item -> state, changed in place; `onChange` runs after every
+ * click, and the popup stays open. `none` is the button's text with nothing
+ * chosen. The returned node's `setItems` replaces the list, for items that
+ * arrive later.
+ */
+export function triStateMenu({ items = [], state, onChange, empty = 'None', none = 'All',
+                               cycle = ['in', 'out'] }) {
+  const MARK = { in: '✓', any: '~', out: '✗' };
+  const NEXT = {};
+  [undefined, ...cycle].forEach((value, i, order) => { NEXT[value] = order[(i + 1) % order.length]; });
+  const plain = cycle.length === 1;
+  const label = el('span', { class: 'cat-label' });
+  const menu = el('div', { class: 'cat-menu hidden' });
+  const node = el('div', { class: 'cat-filter' }, [
+    el('button', {
+      class: 'cat-button', type: 'button',
+      on: { click: (event) => {
+        event.stopPropagation();
+        const show = menu.classList.contains('hidden');
+        for (const other of document.querySelectorAll('.cat-menu')) other.classList.add('hidden');
+        menu.classList.toggle('hidden', !show);
+      } },
+    }, [label, el('span', { class: 'cat-caret', text: '▾' })]),
+    menu,
+  ]);
+
+  const syncLabel = () => {
+    label.textContent = state.size
+      ? [...state].map(([item, value]) => (plain ? item : `${MARK[value]} ${item}`)).join(', ')
+      : none;
+    node.title = label.textContent;
+    node.classList.toggle('active', state.size > 0);
+  };
+
+  node.setItems = (list) => {
+    clear(menu);
+    if (!list.length) menu.append(el('div', { class: 'cat-empty muted', text: empty }));
+    for (const entry of list) {
+      const item = typeof entry === 'string' ? entry : entry.value;
+      const box = el('span', { class: 'tri-box' });
+      const paint = () => {
+        const value = state.get(item);
+        box.textContent = MARK[value] || '';
+        box.className = `tri-box ${value || ''}`;
+      };
+      paint();
+      menu.append(el('button', {
+        class: 'cat-option tri-option', type: 'button',
+        on: { click: () => {
+          const next = NEXT[state.get(item)];
+          if (next) state.set(item, next);
+          else state.delete(item);
+          paint();
+          syncLabel();
+          onChange(state);
+        } },
+      }, [box,
+          entry.colour ? el('span', { class: 'swatch', style: { background: entry.colour } }) : null,
+          el('span', { text: item })]));
+    }
+    syncLabel();
+  };
+  node.setItems(items);
+  return node;
 }

@@ -71,6 +71,14 @@ def heatmap(results, options=None):
     frame = results.filtered(header=(2,), index_col=0, copy=False).iloc[:, 2:]
     raw_header = results.raw_header()
 
+    # "Table rows only": the features Feature Info lists. Those that did not
+    # pass filtering have no row here and drop out.
+    ids = options.get('ids')
+    if ids is not None:
+        if not isinstance(ids, list):
+            raise ValueError('ids must be a list of feature ids')
+        frame = frame[frame.index.astype(str).isin({str(value) for value in ids})]
+
     if view == labelutil.BIOLOGICAL:
         sample_of_injection = raw_header.set_index('Injection')['Sample']
         frame = frame.transpose().groupby(sample_of_injection).mean().transpose()
@@ -134,6 +142,7 @@ def heatmap(results, options=None):
         'row_dendrogram': row_dendro,
         'col_dendrogram': col_dendro,
         'shape': [int(matrix.shape[0]), int(matrix.shape[1])],
+        'table_rows': ids is not None,
         # z has ceil(features / bin_size) rows; row i covers features
         # [i * bin_size, (i + 1) * bin_size).
         'bin_size': bin_size,

@@ -61,8 +61,7 @@ def family_options(results, options):
     filters = {key: value for key, value in (options.get('filters') or {}).items()
                if key not in IGNORED_COLUMNS}
     if filters.get('groups'):
-        compared = {token for name in results.params().get('statstgrps') or []
-                    for token in str(name).split()}
+        compared = {str(name) for name in results.params().get('statstgrps') or []}
         entry = dict(filters['groups'])
         for key in ('required', 'excluded', 'allowed'):
             if entry.get(key):

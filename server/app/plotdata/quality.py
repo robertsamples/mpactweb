@@ -14,11 +14,27 @@ import numpy as np
 import pandas as pd
 
 from ..core import qualityscore
+from ..results import derived, file_key
+
+
+def _missing_injections(results, params):
+    """``qualityscore.missing_injections`` for a run whose CV filter did not
+    yet record it, from the run's formatted table; None without one."""
+    path = results.formatted_path
+    if not path.exists():
+        return None
+    gate = float(params.get('cvgate_frac', 0.01)) if params.get('cvgate') else None
+
+    def build():
+        frame = pd.read_csv(path, sep=',', header=[0, 1, 2], index_col=[0, 1, 2])
+        return qualityscore.missing_injections(frame, gate)
+    return derived(('cv-missing', gate) + file_key(path), build)
 
 
 def cvplot(results, options=None):
-    """CV rarefaction curves plus the Reproducibility / Skewness / Overall
-    scores shown beside the Data Review tab."""
+    """CV rarefaction curves plus the Reproducibility / Skewness /
+    Multimodality / Overall scores shown beside the Data Review tab, and the
+    median CV distribution split by missing injections."""
     params = results.params()
     if not params.get('CVfil'):
         raise ValueError('the CV plot needs CV filtering enabled in Filtering Settings')
@@ -28,6 +44,13 @@ def cvplot(results, options=None):
     # Average injections per sample: the count-statistics noise model that
     # sets the CV axis scale.
     average_n = header['Injection'].nunique() / max(1, header['Sample'].nunique())
+
+    column = qualityscore.MISSING_COLUMN
+    if column not in iondict.columns:
+        share = _missing_injections(results, params)
+        if share is not None:
+            iondict = iondict.copy()
+            iondict[column] = share[~share.index.duplicated()].reindex(iondict.index).to_numpy()
 
     result = qualityscore.compute_cv_quality(iondict, average_n)
     mean_curve, med_curve = result.iondictmean, result.iondictmed
@@ -63,10 +86,45 @@ def cvplot(results, options=None):
         'scores': {
             'reproducibility': float(100 * result.rep),
             'skewness': float(100 * result.sumskew),
+            'multimodality': None if result.missing is None else float(100 * result.missing),
             'overall': float(result.qualscore),
         },
         'model_stdev': float(result.modelstdev),
+        'missing_peaks': _missing_peaks(header),
+        'histogram': _median_histogram(iondict, float(result.modelstdev)),
     }
+
+
+def _missing_peaks(header):
+    """Where missing injections put a sample's CV, for the usual number of
+    injections per sample: one line per number missing."""
+    counts = header.groupby('Sample')['Injection'].nunique()
+    if counts.empty:
+        return []
+    n = int(counts.mode().iloc[0])
+    return [{'missing': k, 'cv': round(qualityscore.missing_cv(n, k), 4)} for k in range(1, n)]
+
+
+def _median_histogram(iondict, upper):
+    """Median CV counts in bins, split into features whose median comes from
+    samples with missing injections and the rest."""
+    frame = iondict[iondict['average CV'].notna() & iondict['median CV'].notna()]
+    column = qualityscore.MISSING_COLUMN
+    if column in frame.columns:
+        # As in the score: only the features measured.
+        frame = frame[frame[column].notna()]
+    median = frame['median CV'].to_numpy(dtype=float)
+    top = max(upper, float(median.max()) if len(median) else upper)
+    edges = np.linspace(0, top * 1.0001, int(np.ceil(top / 0.025)) + 1)
+    if column in frame.columns:
+        flagged = (frame[column] > 0.5).to_numpy()
+    else:
+        flagged = np.zeros(len(frame), dtype=bool)
+    complete, _ = np.histogram(median[~flagged], bins=edges)
+    missing, _ = np.histogram(median[flagged], bins=edges)
+    return {'edges': [round(float(v), 4) for v in edges],
+            'complete': complete.tolist(), 'missing': missing.tolist(),
+            'measured': column in frame.columns}
 
 
 # Filter classes in the desktop's treemap order, with its colours. The order
@@ -144,9 +202,11 @@ def upset(results, options=None):
     """Feature counts per combination of biological groups.
 
     Reproduces ``plot_upset``'s derivation: apply every enabled filter to
-    ``iondict``, tally the distinct ``groups`` strings, and expand each into
-    booleans per biological group. The space prefix on comparisons is what
-    keeps one group name that is a substring of another from matching.
+    ``iondict``, then count the features per combination of biological
+    groups. A feature's groups are read off its ``groups`` value with the
+    run's own names (``RunResults.group_splitter``), so a name with a space
+    in it, or one that starts another, is not mistaken for something else.
+    Each combination carries its features' ids, for selecting them.
     """
     params = results.params()
     iondict = results.iondict()
@@ -156,16 +216,18 @@ def upset(results, options=None):
         if params.get(flag) and column in iondict:
             iondict = iondict[iondict[column].fillna(False).astype(bool)]
 
-    frequency = {}
-    for value in iondict['groups'].fillna('').tolist():
-        frequency[value] = frequency.get(value, 0) + 1
+    biolgroups = [str(group) for group in results.biolgroups()]
+    order = {group: index for index, group in enumerate(biolgroups)}
+    split = results.group_splitter()
+    members_of = {}
+    for compound, value in zip(iondict['Compound'].astype(str).tolist(),
+                               iondict['groups'].tolist()):
+        members = tuple(sorted({name for name in split(value) if name in order},
+                               key=order.get))
+        members_of.setdefault(members, []).append(compound)
 
-    biolgroups = results.biolgroups()
-    rows = []
-    for combination, size in frequency.items():
-        token = ' ' + str(combination)
-        members = [group for group in biolgroups if (' ' + group) in token]
-        rows.append({'groups': members, 'size': int(size)})
+    rows = [{'groups': list(members), 'size': len(ids), 'ids': ids}
+            for members, ids in members_of.items()]
 
     # Largest intersections first -- the conventional UpSet ordering, and the
     # only sort that stays readable once there are more than a handful.

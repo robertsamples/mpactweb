@@ -478,6 +478,20 @@ class RunResults:
             return None
         return params.get('blnkgrp') or None
 
+    def group_splitter(self):
+        """A function from an ``iondict`` ``groups`` value to its names
+        (see ``split_groups``), for this run's groups."""
+        names = [str(name) for name in self.biolgroups()] + list(FILTER_TOKENS)
+        cache = {}
+
+        def split(value):
+            key = '' if value is None or value != value else str(value)
+            found = cache.get(key)
+            if found is None:
+                found = cache[key] = split_groups(key, names)
+            return found
+        return split
+
     def feature_sets(self, apply_blank_filter=True):
         """``[(set_meta, member_rows_of_iondict), ...]``.
 
@@ -510,6 +524,41 @@ class RunResults:
             return np.ones(len(rows))
         values = rows['logmax'].to_numpy(dtype=float) / float(maxval)
         return np.clip(np.nan_to_num(values, nan=0.0), 0.0, 1.0)
+
+
+# Filter names the pipeline adds to a feature's ``groups`` value beside its
+# biological groups (MSFaST: ``groupionlists['cv']`` and the rest).
+FILTER_TOKENS = ('cv', 'relfil', 'insource', 'adduct', 'massdefect')
+
+
+def split_groups(value, names):
+    """The names in an ``iondict`` ``groups`` value, in order.
+
+    The pipeline writes each name with a space in front (``' Media Control
+    Treated'``), so a name that contains a space cannot be told apart from
+    two names by splitting on spaces. The value is read against the run's
+    own names instead, longest first, backing off when the rest would not
+    parse; anything left over that matches no name falls back to splitting
+    on whitespace.
+    """
+    text = str(value or '')
+    ordered = sorted({str(name) for name in names if str(name)}, key=len, reverse=True)
+
+    def parse(position):
+        if position >= len(text):
+            return []
+        if text[position] != ' ':
+            return None
+        for name in ordered:
+            end = position + 1 + len(name)
+            if text.startswith(name, position + 1) and (end == len(text) or text[end] == ' '):
+                rest = parse(end)
+                if rest is not None:
+                    return [name] + rest
+        return None
+
+    found = parse(0) if text.startswith(' ') else None
+    return found if found is not None else text.split()
 
 
 def clean(value):

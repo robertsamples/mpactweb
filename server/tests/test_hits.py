@@ -116,6 +116,22 @@ def test_set_filter_requires_and_excludes():
     built = _build_filters({'groups': {'required': [], 'excluded': ['Blanks']}})
     assert list(built.values())[0].matches('A') and not list(built.values())[0].matches('A Blanks')
     assert _build_filters({'groups': {'required': [], 'excluded': []}}) == {}
+    # The table's cells are lists of whole names.
+    spaced = SetFilter(frozenset({'Palo Rumbo'}), frozenset({'Blank'}))
+    assert spaced.matches(['Palo Rumbo', 'media'])
+    assert not spaced.matches(['Rumbo', 'media'])
+    assert SetFilter(allowed=frozenset({'media'})).matches(['Palo Rumbo', 'media'])
+
+
+def test_group_values_split_on_the_runs_own_names():
+    from app.results import split_groups
+    names = ['Palo Rumbo', 'Palo', 'Rumbo', 'media', 'A', 'AB', 'cv']
+    assert split_groups(' Palo Rumbo media cv', names) == ['Palo Rumbo', 'media', 'cv']
+    assert split_groups(' Palo media', names) == ['Palo', 'media']
+    assert split_groups(' AB A', names) == ['AB', 'A']
+    assert split_groups('', names) == []
+    # A name the run does not have: split on spaces, as before.
+    assert split_groups(' Other thing', names) == ['Other', 'thing']
 
 
 def test_the_installed_databases_chemistry_is_rdkits():

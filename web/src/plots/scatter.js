@@ -56,7 +56,7 @@ function render2d(surface, payload, context, options) {
   const annotations = () => (vectors && vectors.length
     ? vectorAnnotations(vectors, coordinates(payload)) : []);
 
-  const fresh = !drawSelectable(surface, [payload, options.grid], () => {
+  const fresh = !drawSelectable(surface, [payload, options.grid, options.key], () => {
     const allX = payload.series.flatMap((series) => series.x || []);
     const allY = payload.series.flatMap((series) => series.y || []);
 
@@ -69,7 +69,7 @@ function render2d(surface, payload, context, options) {
     const range = (explicit, values, fromZero) =>
       explicit || (fromZero ? originRange(values) : paddedRange(values));
     return {
-      traces: scatterTraces(payload, options.fields),
+      traces: [...(options.extraTraces || []), ...scatterTraces(payload, options.fields)],
       layout: baseLayout({
         xaxis: { ...axis, title: axisTitle(payload.x_label),
                  range: range(options.xRange, allX, options.xFromZero !== false) },
@@ -152,17 +152,56 @@ export function mzrt(surface, payload, context) {
   });
 }
 
-export function massdefect(surface, payload, context) {
+// Fill opacity of the 95, 80 and 50% regions. They are nested, so the
+// inner ones build up over the outer.
+const REGION_ALPHA = [0.14, 0.2, 0.28];
+
+/** The chosen classes' reference regions, as layout shapes under the points,
+ *  and a legend entry for each. */
+function referenceLayers(reference, chosen) {
+  const shapes = [];
+  const traces = [];
+  if (!reference || !chosen || !chosen.size) return { shapes, traces, key: '' };
+  const shown = reference.classes.filter((entry) => chosen.has(entry.name));
+  for (const entry of shown) {
+    // Largest region first, so each smaller one is drawn over it.
+    [...entry.regions].reverse().forEach((path, i) => {
+      if (!path) return;
+      shapes.push({
+        type: 'path', path, xref: 'x', yref: 'y', layer: 'below', fillrule: 'evenodd',
+        fillcolor: rgba(entry.colour, REGION_ALPHA[i]), line: { width: 0 },
+      });
+    });
+    if (entry.regions[0]) {
+      shapes.push({
+        type: 'path', path: entry.regions[0], xref: 'x', yref: 'y', layer: 'below',
+        fillcolor: 'rgba(0,0,0,0)', line: { color: entry.colour, width: 0.8 },
+      });
+    }
+    traces.push({
+      type: 'scatter', mode: 'markers', x: [null], y: [null], hoverinfo: 'skip',
+      name: `${entry.name} (reference)`,
+      marker: { symbol: 'square', size: 11, color: rgba(entry.colour, 0.45),
+                line: { color: entry.colour, width: 1 } },
+    });
+  }
+  return { shapes, traces, key: `${reference.ion}:${shown.map((entry) => entry.name).join('|')}` };
+}
+
+export function massdefect(surface, payload, context, options = {}) {
   // The three grey reference lines from the desktop's "Mass Defect
   // Guidelines" toggle, drawn as layout shapes so they sit under the points.
-  const shapes = (payload.guidelines || []).map((line) => ({
+  const guidelines = (payload.guidelines || []).map((line) => ({
     type: 'line', x0: line.x[0], y0: line.y[0], x1: line.x[1], y1: line.y[1],
     line: { color: 'dimgrey', width: 1 }, layer: 'below',
   }));
+  const layers = referenceLayers(options.reference, options.chosen);
   render2d(surface, payload, context, {
     yRange: [0, 1],
     grid: true,
-    shapes,
+    shapes: [...layers.shapes, ...guidelines],
+    extraTraces: layers.traces,
+    key: layers.key,
     vectors: context.analogues,
     fields: (series) => [
       ['m/z', series.x, 4],

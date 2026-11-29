@@ -141,6 +141,7 @@ export const api = {
   catalogue: (id) => request(`/api/runs/${id}/plots`),
   plot: (id, name, options) => json('POST', `/api/runs/${id}/plots/${name}`, options),
   features: (id, options) => json('POST', `/api/runs/${id}/features`, options),
+  massdefectReference: (id) => request(`/api/runs/${id}/massdefect/reference`),
 
   /** The feature table as a CSV file: `{blob, name}`. Takes the table's
    *  options (so the export is the view on screen), plus `ids` to export

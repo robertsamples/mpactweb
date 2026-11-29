@@ -24,6 +24,42 @@ export const COLORSCALES = {
 
 export const colorscale = (name) => COLORSCALES[name] || COLORSCALES.rocket;
 
+// Control points for Plotly's built-in scales, only for picking a text
+// colour that reads on a cell (see `textColour`).
+const BUILT_IN = {
+  Magma: [[0, '#000004'], [0.25, '#51127c'], [0.5, '#b73779'], [0.75, '#fc8961'], [1, '#fcfdbf']],
+  Viridis: [[0, '#440154'], [0.25, '#3b528b'], [0.5, '#21918c'], [0.75, '#5ec962'], [1, '#fde725']],
+};
+
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/** The colour a scale gives `t` (0..1), as [r, g, b]. */
+function colourAt(scale, t) {
+  const stops = typeof scale === 'string' ? BUILT_IN[scale] : scale;
+  const at = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < stops.length; i += 1) {
+    const [t1, c1] = stops[i];
+    if (at <= t1) {
+      const [t0, c0] = stops[i - 1];
+      const f = t1 > t0 ? (at - t0) / (t1 - t0) : 0;
+      const a = rgbOf(c0);
+      const b = rgbOf(c1);
+      return a.map((value, k) => value + f * (b[k] - value));
+    }
+  }
+  return rgbOf(stops[stops.length - 1][1]);
+}
+
+/** seaborn's rule for annotating a heatmap: dark text on a cell whose
+ *  relative luminance (WCAG) is above 0.408, white below. */
+function textColour(rgb) {
+  const [r, g, b] = rgb.map((value) => {
+    const c = value / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.408 ? '#262626' : '#ffffff';
+}
+
 /** Convert scipy dendrogram icoord/dcoord segments into Plotly line traces.
  *
  *  With per-segment colours or hover text each merge is its own trace, which
@@ -96,7 +132,9 @@ const MAX_BANDS = 400;
 export function heatmap(surface, payload, context) {
   const [rows, cols] = payload.shape;
   if (!rows || !cols) {
-    message(surface, 'The filtered peak table is empty -- nothing to cluster.');
+    message(surface, payload.table_rows
+      ? 'No feature listed in Feature Info passed filtering, so there is nothing to cluster.'
+      : 'The filtered peak table is empty -- nothing to cluster.');
     return;
   }
   // The server averages neighbouring features into bins once there are more
@@ -268,28 +306,62 @@ export function heatmap(surface, payload, context) {
   surface.addEventListener('keydown', surface._heatmapKeys);
 }
 
-export function samplecorr(surface, payload) {
+export function samplecorr(surface, payload, context, options = {}) {
   if (!payload.labels.length) {
     message(surface, 'Not enough samples to correlate.');
     return;
   }
-  const showLabels = payload.labels.length <= 60;
-  draw(surface, [{
+  const count = payload.labels.length;
+  // Two samples can share a display name, and then share a row.
+  const categories = new Set(payload.labels).size;
+  const showLabels = count <= 60;
+  const margin = { l: showLabels ? 130 : 50, r: 40, t: 40, b: showLabels ? 130 : 50 };
+  const scale = colorscale(payload.colorscheme);
+  const traces = [{
     type: 'heatmap',
     z: payload.z,
     x: payload.labels,
     y: payload.labels,
     zmin: payload.range[0],
     zmax: payload.range[1],
-    colorscale: colorscale(payload.colorscheme),
+    colorscale: scale,
     colorbar: { thickness: 12, len: 0.8, tickfont: { size: 10 } },
     hovertemplate: '%{y}<br>%{x}<br>%{z:.3f}<extra></extra>',
-  }], baseLayout({
+  }];
+
+  if (options.values) {
+    // One text mark per cell, in a colour that reads on that cell. Sized to
+    // the cell: the matrix is square, so the shorter side decides.
+    const cell = Math.min(surface.clientWidth - margin.l - margin.r - 70,
+                          surface.clientHeight - margin.t - margin.b) / categories;
+    const [low, high] = payload.range;
+    const x = [];
+    const y = [];
+    const text = [];
+    const colours = [];
+    payload.z.forEach((row, i) => row.forEach((value, j) => {
+      if (value === null || value === undefined) return;
+      x.push(payload.labels[j]);
+      y.push(payload.labels[i]);
+      const shown = value.toFixed(2);
+      text.push(shown === '-0.00' ? '0.00' : shown);
+      colours.push(textColour(colourAt(scale, (value - low) / ((high - low) || 1))));
+    }));
+    traces.push({
+      type: 'scatter', mode: 'text', x, y, text,
+      textfont: { color: colours, size: Math.max(6, Math.min(12, Math.floor(cell * 0.3))) },
+      hoverinfo: 'skip', showlegend: false,
+    });
+  }
+
+  draw(surface, traces, baseLayout({
     title: { text: payload.method, font: { size: 13 } },
-    margin: { l: showLabels ? 130 : 50, r: 40, t: 40, b: showLabels ? 130 : 50 },
+    margin,
     showlegend: false,
-    xaxis: { ...AXIS, tickangle: -90, showticklabels: showLabels, tickfont: { size: 10 } },
-    yaxis: { ...AXIS, autorange: 'reversed', showticklabels: showLabels,
+    // Pinned to the cells, so the text marks add no autorange padding.
+    xaxis: { ...AXIS, tickangle: -90, showticklabels: showLabels, tickfont: { size: 10 },
+             range: [-0.5, categories - 0.5] },
+    yaxis: { ...AXIS, range: [categories - 0.5, -0.5], showticklabels: showLabels,
              tickfont: { size: 10 } },
   }), imageFormat('samplecorr'));
 }

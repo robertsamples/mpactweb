@@ -591,12 +591,13 @@ export function buildFeatureInfoView() {
            flag ? [el('span', { class: 'flag-dot', style: { background: flag } })] : []),
         ...table.columns.map((column, index) => {
           if (!row) return el('td', { text: index === 0 ? compound : '…' });
-          return el('td', {
-            class: column.type === 'number' ? 'num' : '',
-            title: column.type === 'text' ? String(row[index] ?? '') : '',
-            text: column.type === 'number' ? num(row[index], column.digits ?? 3)
-                                           : (row[index] ?? ''),
-          });
+          if (column.type === 'number') {
+            return el('td', { class: 'num', text: num(row[index], column.digits ?? 3) });
+          }
+          // A Sets cell is a list of names; a name may contain spaces.
+          const value = row[index];
+          const text = Array.isArray(value) ? value.join(', ') : String(value ?? '').trim();
+          return el('td', { title: text, text });
         }),
       ]));
     }

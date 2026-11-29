@@ -63,6 +63,10 @@ def _resolve():
                                SERVER_ROOT / 'data' / 'npatlas_taxonomy.tsv'),
         'SIDERITE_KEYS_PATH': _path('MPACT_SIDERITE_KEYS_PATH',
                                     SERVER_ROOT / 'data' / 'siderite_inchikeys.txt'),
+        # Where each compound class falls on the mass defect plot, per ion
+        # mode (scripts/build_massdefect_reference.py). Ships with the code.
+        'MASSDEFECT_REFERENCE_PATH': _path('MPACT_MASSDEFECT_REFERENCE_PATH',
+                                           SERVER_ROOT / 'data' / 'massdefect_reference.json'),
         # The MS1 compound database: NPAtlas, the supplemental table and
         # COCONUT merged, with referenced organisms and the hit filters'
         # chemistry (scripts/build_compound_db.py; see compounds.py). The
