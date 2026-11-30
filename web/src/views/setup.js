@@ -9,6 +9,7 @@
 
 import { registerView, selectRun, watchRun } from '../app.js';
 import { openMappingEditor } from './mapping.js';
+import { showRunsDialog } from './runs.js';
 import { attachDino, dinoPressed } from './dino.js';
 import { api } from '../api.js';
 import { store } from '../state.js';
@@ -1188,6 +1189,13 @@ function runView() {
   const node = el('div');
   let logTimer = null;
   let submitting = false;
+  // The workspace against the storage limit set on the Admin page.
+  let space = null;
+
+  async function checkSpace() {
+    try { space = await api.runStorage(); } catch { space = null; }
+    if (node.classList.contains('active')) refreshRun();
+  }
 
   const stopLogPolling = () => { clearInterval(logTimer); logTimer = null; };
 
@@ -1198,6 +1206,14 @@ function runView() {
     node.append(el('h2', { text: 'Run Analysis' }));
 
     const summaryPanel = el('div', { class: 'run-summary' });
+    const locked = Boolean(space && space.locked);
+    if (locked) {
+      summaryPanel.append(el('div', { class: 'notice warn storage-lock' }, [
+        el('span', { text: space.message }),
+        el('button', { class: 'btn small', type: 'button', text: 'Previous analyses',
+                       on: { click: showRunsDialog } }),
+      ]));
+    }
     if (problems.length) {
       summaryPanel.append(el('div', { class: 'notice error' },
         problems.map((problem) => el('div', { text: problem }))));
@@ -1244,7 +1260,7 @@ function runView() {
       el('button', {
         class: 'btn primary',
         text: run && run.state === 'queued' ? 'Queued…' : running ? 'Running…' : 'Run',
-        disabled: Boolean(problems.length) || running || submitting,
+        disabled: Boolean(problems.length) || locked || running || submitting,
         on: { click: startRun },
       }),
       running ? el('button', {
@@ -1344,12 +1360,23 @@ function runView() {
     }
   }
 
-  store.on('run', () => { if (node.classList.contains('active')) refreshRun(); });
+  let lastState = null;
+  store.on('run', () => {
+    const run = store.get('run');
+    const state = run ? run.state : null;
+    const finished = state !== lastState && ['complete', 'failed', 'cancelled'].includes(state);
+    lastState = state;
+    if (finished) checkSpace();
+    else if (node.classList.contains('active')) refreshRun();
+  });
+  // The Previous analyses dialog lists runs again after each delete.
+  store.on('runs', checkSpace);
   refreshRun();
   // The log takes whatever height is left and scrolls inside itself, so the
   // page behind it never grows a scrollbar of its own.
   node.classList.add('run-view');
-  return { id: 'run', label: 'Run', group: 'Setup', node, onShow: refreshRun };
+  return { id: 'run', label: 'Run', group: 'Setup', node,
+           onShow: () => { refreshRun(); checkSpace(); } };
 }
 
 // --------------------------------------------------------------------------

@@ -4,14 +4,30 @@
  * external, or blocked. Shown only to the addresses in MPACT_ADMIN_EMAILS. */
 
 import { api } from '../api.js';
-import { bytes, clear, el, helpTip, timeAgo, toast } from '../util.js';
+import { bytes, clear, el, field, helpTip, timeAgo, toast } from '../util.js';
 
 const ROLE_LABEL = { cms: 'CMS member', internal: 'Internal', external: 'External', blocked: 'Blocked' };
+const GB = 1024 ** 3;
+
+// Text columns sort A to Z first; dates and numbers largest first.
+const COLUMNS = [
+  { label: 'Address', key: 'email', text: true },
+  { label: 'Role', key: 'role', text: true, value: (u) => ROLE_LABEL[u.role] || u.role },
+  { label: 'Status', key: 'status', text: true },
+  { label: 'Signed up', key: 'created' },
+  { label: 'Last active', key: 'last_seen' },
+  { label: 'Analyses', key: 'runs', num: true },
+  { label: 'Storage', key: 'storage_bytes', num: true },
+];
 
 export function buildAdminView() {
   const node = el('div', { class: 'admin-view' });
   let filter = '';
   let data = null;
+  let sort = { key: 'created', dir: -1 };
+  let freeTarget = 10;
+  let preview = null;       // a dry run of Free space, until deleted or changed
+  let pruning = false;
 
   async function load() {
     try {
@@ -80,8 +96,34 @@ export function buildAdminView() {
     ]);
   }
 
+  function sorted(list) {
+    const column = COLUMNS.find((c) => c.key === sort.key);
+    const value = column.value || ((u) => u[column.key]);
+    return [...list].sort((a, b) => {
+      const x = value(a);
+      const y = value(b);
+      if (x == null || y == null) return (x == null) - (y == null);   // blanks last
+      const order = column.text ? String(x).localeCompare(String(y)) : x - y;
+      return order * sort.dir || a.email.localeCompare(b.email);
+    });
+  }
+
+  function header(column) {
+    const active = sort.key === column.key;
+    return el('th', {
+      class: column.num ? 'num' : '',
+      on: { click: () => {
+        sort = active ? { key: column.key, dir: -sort.dir }
+          : { key: column.key, dir: column.text ? 1 : -1 };
+        render();
+      } },
+    }, [column.label, el('span', { class: active ? 'sort' : '',
+                                   text: active ? (sort.dir > 0 ? ' ▲' : ' ▼') : '' })]);
+  }
+
   function users() {
-    const shown = data.users.filter((u) => !filter || u.email.includes(filter));
+    const limit = data.storage_limit_gb * GB;
+    const shown = sorted(data.users.filter((u) => !filter || u.email.includes(filter)));
     const roleSelect = (user) => {
       const select = el('select', {
         title: 'Automatic follows the address: internal domains and the allowlist are internal',
@@ -110,7 +152,10 @@ export function buildAdminView() {
       el('td', { text: new Date(user.created * 1000).toLocaleDateString() }),
       el('td', { text: user.last_seen ? timeAgo(user.last_seen) : '' }),
       el('td', { class: 'num', text: String(user.runs) }),
-      el('td', { class: 'num', text: bytes(user.storage_bytes) }),
+      limit && user.storage_bytes > limit
+        ? el('td', { class: 'num over-limit', text: bytes(user.storage_bytes),
+                     title: 'Over the storage limit' })
+        : el('td', { class: 'num', text: bytes(user.storage_bytes) }),
     ]));
     const search = el('input', {
       type: 'search', placeholder: 'find an address', value: filter,
@@ -119,12 +164,111 @@ export function buildAdminView() {
     return el('section', { class: 'section' }, [
       el('h3', {}, [el('span', { text: 'Accounts' }), search]),
       el('div', { class: 'table-wrap' }, [el('table', { class: 'data admin-users' }, [
-        el('thead', {}, [el('tr', {}, ['Address', 'Role', 'Status', 'Signed up', 'Last active',
-                                       'Analyses', 'Storage']
-          .map((label, i) => el('th', { class: i >= 5 ? 'num' : '', text: label })))]),
+        el('thead', {}, [el('tr', {}, COLUMNS.map(header))]),
         el('tbody', {}, rows.length ? rows
           : [el('tr', {}, [el('td', { colSpan: 7, class: 'muted', text: 'No accounts match.' })])]),
       ])]),
+    ]);
+  }
+
+  async function saveLimit(value) {
+    try {
+      await api.adminSettings({ storage_limit_gb: value });
+      await load();
+    } catch (error) { toast(error.message, 'error'); }
+  }
+
+  async function freeSpace(dryRun) {
+    pruning = true;
+    render();
+    try {
+      const result = await api.adminPrune(freeTarget, dryRun);
+      if (dryRun) {
+        preview = result;
+      } else {
+        preview = null;
+        toast(`Deleted ${result.runs.length} analyses; ${(result.free / GB).toFixed(1)} GB free`, 'ok');
+      }
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      pruning = false;
+    }
+    if (dryRun) render(); else await load();
+  }
+
+  function previewTable() {
+    if (!preview) return null;
+    if (!preview.runs.length) {
+      return el('p', { class: 'muted', text: preview.free_before >= preview.target
+        ? `${(preview.free_before / GB).toFixed(1)} GB is already free. Nothing to delete.`
+        : 'No analyses can be deleted.' });
+    }
+    const total = preview.runs.reduce((sum, run) => sum + run.bytes, 0);
+    const rows = preview.runs.map((run) => el('tr', {}, [
+      el('td', { text: run.email || '' }),
+      el('td', { text: run.label || run.run_id }),
+      el('td', { text: new Date(run.started_at * 1000).toLocaleString() }),
+      el('td', { class: 'num', text: bytes(run.bytes) }),
+    ]));
+    return el('div', { class: 'prune-preview' }, [
+      el('p', {}, [
+        `${preview.runs.length} analyses, ${bytes(total)}, oldest first. `
+        + `Free afterwards: ${(preview.free / GB).toFixed(1)} GB.`,
+        preview.skipped ? ` ${preview.skipped} running ${preview.skipped === 1 ? 'is' : 'are'} kept.` : '',
+      ]),
+      el('div', { class: 'table-wrap' }, [el('table', { class: 'data admin-prune' }, [
+        el('thead', {}, [el('tr', {}, [el('th', { text: 'Address' }), el('th', { text: 'Analysis' }),
+                                       el('th', { text: 'Started' }), el('th', { class: 'num', text: 'Size' })])]),
+        el('tbody', {}, rows),
+      ])]),
+      el('div', { class: 'btn-row' }, [
+        el('button', { class: 'btn small danger', type: 'button', disabled: pruning,
+                       text: `Delete ${preview.runs.length} analyses`,
+                       on: { click: () => freeSpace(false) } }),
+        el('button', { class: 'btn small', type: 'button', text: 'Cancel',
+                       on: { click: () => { preview = null; render(); } } }),
+      ]),
+    ]);
+  }
+
+  function storage() {
+    const { free, total } = data.disk;
+    const limitInput = el('input', { type: 'number', min: 0, step: 'any',
+                                     value: data.storage_limit_gb || 0 });
+    const targetInput = el('input', {
+      type: 'number', min: 0, step: 'any', value: freeTarget,
+      on: { change: (event) => {
+        const value = parseFloat(event.target.value);
+        if (Number.isNaN(value) || value < 0) { event.target.value = freeTarget; return; }
+        freeTarget = value;
+        if (preview) { preview = null; render(); }
+      } },
+    });
+    return el('section', { class: 'section' }, [
+      el('h3', {}, [el('span', { text: 'Storage' }),
+                    el('span', { class: 'hint',
+                                 text: `${(free / GB).toFixed(1)} GB free of ${(total / GB).toFixed(1)} GB` })]),
+      el('div', { class: 'field-row' }, [
+        field('Storage Limit per Account (GB)', el('div', { class: 'btn-row' }, [
+          limitInput,
+          el('button', { class: 'btn small', type: 'button', text: 'Save', on: { click: () => {
+            const value = parseFloat(limitInput.value);
+            if (Number.isNaN(value) || value < 0) { toast('Enter 0 or more', 'error'); return; }
+            saveLimit(value);
+          } } }),
+        ]), 'Accounts over this cannot start an analysis until they delete old ones. '
+            + 'Applies to every role. 0 is no limit.'),
+        field('Free Space Target (GB)', el('div', { class: 'btn-row' }, [
+          targetInput,
+          el('button', { class: 'btn small', type: 'button', disabled: pruning,
+                         text: pruning ? 'Working…' : 'Free space…',
+                         on: { click: () => freeSpace(true) } }),
+        ]), 'Deletes the oldest analyses of every account until the disk has this much free. '
+            + 'Running analyses and uploaded files are kept. The same cleanup runs nightly '
+            + 'at 08:00 UTC with 10 GB.'),
+      ]),
+      previewTable(),
     ]);
   }
 
@@ -159,7 +303,7 @@ export function buildAdminView() {
   function render() {
     const focused = document.activeElement && node.contains(document.activeElement)
       && document.activeElement.type === 'search';
-    clear(node).append(el('h2', { text: 'Admin' }), summary(), users(), domains(), allowlist());
+    clear(node).append(el('h2', { text: 'Admin' }), summary(), users(), storage(), domains(), allowlist());
     if (focused) {
       const search = node.querySelector('input[type=search]');
       search.focus();

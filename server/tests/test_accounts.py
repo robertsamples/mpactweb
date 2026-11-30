@@ -382,3 +382,71 @@ def test_with_approval_on_outside_signups_wait(server):
     assert any(m['to'] == 'visitor@gmail.com' and 'ready' in m['subject'] for m in mails(server.outbox))
     assert sign_in(client, server.outbox, 'visitor@gmail.com')['authenticated']
     assert client.get('/api/files').status_code == 200
+
+
+# --- storage limit and freeing space ---------------------------------------------------
+
+def _upload_inputs(client, padding=0):
+    ids = {}
+    for kind, text in (('peaktable', b'Compound,m/z\n' + b'x,1\n' * padding),
+                       ('samplelist', b'Injection,Sample_Code\na,s\n'),
+                       ('metadata', b'Sample_Code,Biological_Group\ns,g\n')):
+        ids[kind] = client.post('/api/files', data={'kind': kind},
+                                files={'file': (f'{kind}.csv', text, 'text/csv')}).json()['id']
+    return ids
+
+
+def test_a_workspace_over_the_storage_limit_cannot_start_an_analysis(server):
+    student = server()
+    sign_in(student, server.outbox, 'student@smith.edu')
+    ids = _upload_inputs(student, padding=5000)        # about 20 KB
+    assert student.get('/api/runs/storage').json()['locked'] is False
+
+    admin = server()
+    sign_in(admin, server.outbox, ADMIN)
+    assert admin.get('/api/admin/users').json()['storage_limit_gb'] == 0
+    assert student.post('/api/admin/settings', json={'storage_limit_gb': 1}).status_code == 404
+    assert admin.post('/api/admin/settings',
+                      json={'storage_limit_gb': 0.00001}).json()['storage_limit_gb'] == 0.00001
+
+    status = student.get('/api/runs/storage').json()
+    assert status['locked'] and 'Previous analyses' in status['message']
+    settings = student.get('/api/runs/defaults').json()['settings']
+    settings.update(blnkfltr=False, expgrp='g', ctrgrp='h')
+    refused = student.post('/api/runs', json={'inputs': ids, 'settings': settings})
+    assert refused.status_code == 409 and 'over the' in refused.json()['detail']
+
+    admin.post('/api/admin/settings', json={'storage_limit_gb': 0})
+    assert student.get('/api/runs/storage').json() == {
+        'used_bytes': None, 'limit_bytes': 0, 'locked': False, 'message': None}
+
+
+def test_an_admin_can_free_space_by_deleting_the_oldest_runs(server):
+    from app import accounts, storage
+
+    student = server()
+    sign_in(student, server.outbox, 'student@smith.edu')
+    admin = server()
+    sign_in(admin, server.outbox, ADMIN)
+    assert student.post('/api/admin/prune', json={'min_free_gb': 1}).status_code == 404
+
+    session = storage.Session(accounts.lookup('student@smith.edu')['workspace'])
+    made = []
+    for started, state in ((300, 'complete'), (100, 'failed'), (200, 'running')):
+        run = session.new_run()
+        (run.output_root / 'table.csv').write_bytes(b'x' * 1000)
+        run.write_status({'state': state, 'started_at': started})
+        made.append(run.id)
+    newest, oldest, live = made
+
+    assert admin.post('/api/admin/prune', json={'min_free_gb': 0}).json()['runs'] == []
+    preview = admin.post('/api/admin/prune', json={'min_free_gb': 10_000}).json()
+    assert preview['dry_run'] and preview['skipped'] == 1
+    assert [r['run_id'] for r in preview['runs']] == [oldest, newest]
+    assert preview['runs'][0]['email'] == 'student@smith.edu'
+    assert preview['runs'][0]['bytes'] >= 1000
+    assert len(session.runs()) == 3, 'a preview deletes nothing'
+
+    done = admin.post('/api/admin/prune', json={'min_free_gb': 10_000, 'dry_run': False}).json()
+    assert len(done['runs']) == 2
+    assert [run.id for run in session.runs()] == [live], 'running jobs are kept'

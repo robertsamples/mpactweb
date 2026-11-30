@@ -68,6 +68,26 @@ def check_storage(session, role, adding=0):
                    f'{max_bytes / 2**20:,.0f} MB; delete old runs or uploads to make room')
 
 
+GB = 1024 ** 3
+
+
+def storage_status(request: Request, session: storage.Session):
+    """``{used_bytes, limit_bytes, locked}`` against the storage limit set on
+    the Admin page (email accounts only; ``limit_bytes`` 0 is no limit). A
+    locked workspace cannot start an analysis until old ones are deleted."""
+    limit = accounts.storage_limit_gb() if getattr(request.state, 'account', None) else 0
+    if not limit:
+        return {'used_bytes': None, 'limit_bytes': 0, 'locked': False}
+    used = session.usage()[0]
+    return {'used_bytes': used, 'limit_bytes': limit * GB, 'locked': used > limit * GB}
+
+
+def lock_message(status):
+    return (f'This workspace uses {status["used_bytes"] / GB:.1f} GB, over the '
+            f'{status["limit_bytes"] / GB:g} GB limit. Delete old analyses in '
+            'Previous analyses to run another.')
+
+
 def get_run(run_id: str, session: storage.Session = Depends(get_session)):
     run = session.run(run_id)
     if run is None:

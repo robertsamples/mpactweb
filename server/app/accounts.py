@@ -98,6 +98,10 @@ def connect():
                         entry TEXT PRIMARY KEY,
                         added REAL NOT NULL
                     );
+                    CREATE TABLE IF NOT EXISTS settings (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL
+                    );
                 ''')
                 _ENSURED.add(str(path))
         yield conn
@@ -217,6 +221,7 @@ def forget(email=None):
     """Drop cached accounts (after an administrator changes one)."""
     if email is None:
         _CACHE.clear()
+        _SETTINGS.clear()
     else:
         _CACHE.pop(email, None)
 
@@ -381,3 +386,41 @@ def remove_from_allowlist(entry):
         conn.execute('DELETE FROM allowlist WHERE entry = ?', (entry,))
     forget()
     return entry
+
+
+# --- site settings ----------------------------------------------------------------
+# Changed from the Admin page and kept with the accounts, so they survive a
+# redeploy without editing the environment file.
+
+_SETTINGS = {}
+
+
+def get_setting(key, default=None):
+    now = time.monotonic()
+    hit = _SETTINGS.get(key)
+    if hit and now - hit[0] < _CACHE_SECONDS:
+        return hit[1]
+    with connect() as conn:
+        row = conn.execute('SELECT value FROM settings WHERE key = ?', (key,)).fetchone()
+    value = row['value'] if row else default
+    _SETTINGS[key] = (now, value)
+    return value
+
+
+def set_setting(key, value):
+    with connect() as conn:
+        if value is None:
+            conn.execute('DELETE FROM settings WHERE key = ?', (key,))
+        else:
+            conn.execute('INSERT INTO settings (key, value) VALUES (?, ?) '
+                         'ON CONFLICT (key) DO UPDATE SET value = excluded.value', (key, str(value)))
+    _SETTINGS.pop(key, None)
+
+
+def storage_limit_gb():
+    """Workspace size above which an account cannot start an analysis; 0 is
+    no limit. Applies to every role."""
+    try:
+        return max(0.0, float(get_setting('storage_limit_gb', 0) or 0))
+    except ValueError:
+        return 0.0

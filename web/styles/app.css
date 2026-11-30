@@ -898,6 +898,7 @@ table.data.downloads tbody tr { cursor: default; }
 /* --- Run: what is about to run ------------------------------------------- */
 .run-summary { margin-bottom: 4px; }
 .run-summary .notice div + div { margin-top: 3px; }
+.storage-lock { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .run-kv { margin: 0 0 12px; font-size: 13px; row-gap: 4px; }
 
 /* --- links styled as buttons (downloads) ------------------------------- */
@@ -1257,6 +1258,13 @@ table.features tbody tr.empty-row:hover { background: none; }
 .admin-view .section h3 input[type=search] { margin-left: auto; width: 220px; font-weight: 400; }
 .admin-view table.admin-users select { padding: 2px 4px; font-size: 12px; }
 .admin-view .pill { margin-left: 6px; }
+.admin-view td.over-limit { color: var(--warn); }
+.admin-view .section h3 .hint { margin-left: 12px; font-weight: 400; }
+.admin-view .field-row > .field { flex: 0 1 auto; }
+.admin-view .field .btn-row input[type=number] { width: 110px; }
+.admin-view table.admin-prune { margin-bottom: 10px; }
+.admin-view table.admin-prune th, .admin-view table.admin-prune tbody tr { cursor: default; }
+.admin-view .prune-preview .table-wrap { max-height: 320px; overflow: auto; }
 .admin-view .allowlist { display: flex; flex-wrap: wrap; gap: 6px; }
 .admin-view .allow-entry { display: inline-flex; align-items: center; gap: 4px; margin-left: 0; }
 .admin-view .allow-entry button {

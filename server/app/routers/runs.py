@@ -3,12 +3,13 @@
 import shutil
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from .. import config, ions, jobs, storage
-from ..deps import check_storage, get_file, get_role, get_run, get_session, limits
+from ..deps import (check_storage, get_file, get_role, get_run, get_session, limits,
+                    lock_message, storage_status)
 from ..schemas import AnalysisSettings, JobStatus, RunLabel, RunRequest
 
 router = APIRouter(prefix='/api/runs', tags=['runs'])
@@ -45,8 +46,16 @@ def list_runs(session: storage.Session = Depends(get_session)):
     return out
 
 
+@router.get('/storage')
+async def run_storage(request: Request, session: storage.Session = Depends(get_session)):
+    """This workspace's size against the storage limit, for the Run page."""
+    status = await run_in_threadpool(storage_status, request, session)
+    return {**status, 'message': lock_message(status) if status['locked'] else None}
+
+
 @router.post('')
-async def create_run(payload: RunRequest, session: storage.Session = Depends(get_session),
+async def create_run(payload: RunRequest, request: Request,
+                     session: storage.Session = Depends(get_session),
                      role: str = Depends(get_role)):
     """Copy the selected library files into a fresh run and queue it.
 
@@ -74,6 +83,9 @@ async def create_run(payload: RunRequest, session: storage.Session = Depends(get
                 detail=f'this workspace keeps at most {max_runs} analyses and has {kept}; '
                        'delete one from Runs to start another')
     await run_in_threadpool(check_storage, session, role)
+    space = await run_in_threadpool(storage_status, request, session)
+    if space['locked']:
+        raise HTTPException(status_code=409, detail=lock_message(space))
 
     settings = payload.settings
     if settings.blnkfltr and not settings.blnkgrp:

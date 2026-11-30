@@ -6,12 +6,14 @@ than "forbidden" would.
 """
 
 import asyncio
+import shutil
+import threading
 from collections import Counter
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from .. import accounts, auth, config, mailer, storage
-from ..schemas import AccountUpdate, AllowlistEntry
+from .. import accounts, auth, config, jobs, mailer, prune, storage
+from ..schemas import AccountUpdate, AdminSettings, AllowlistEntry, PruneRequest
 
 router = APIRouter(prefix='/api/admin', tags=['admin'])
 
@@ -48,7 +50,48 @@ async def users(admin=Depends(require_admin)):
                   'internal_runs': config.INTERNAL_MAX_RUNS,
                   'internal_storage_mb': config.INTERNAL_MAX_STORAGE_MB},
         'mail': mailer.configured(),
+        'storage_limit_gb': accounts.storage_limit_gb(),
+        'disk': _disk(),
     }
+
+
+def _disk():
+    usage = shutil.disk_usage(config.DATA_ROOT)
+    return {'free': usage.free, 'total': usage.total}
+
+
+@router.post('/settings')
+def update_settings(payload: AdminSettings, admin=Depends(require_admin)):
+    accounts.set_setting('storage_limit_gb', payload.storage_limit_gb or None)
+    return {'storage_limit_gb': accounts.storage_limit_gb()}
+
+
+_PRUNING = threading.Lock()
+
+
+def _prune(min_free_gb, dry_run):
+    if not _PRUNING.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail='space is already being freed')
+    try:
+        def live(run_dir):
+            return jobs.manager.live_state(run_dir.name) is not None
+        result = prune.prune(config.DATA_ROOT, min_free_gb, dry_run=dry_run, live=live)
+    finally:
+        _PRUNING.release()
+    owners = {account['workspace']: account['email'] for account in accounts.list_accounts()}
+    for entry in result['runs']:
+        entry['email'] = owners.get(entry.pop('workspace'))
+    result['skipped'] = len(result['skipped'])
+    result['dry_run'] = dry_run
+    return result
+
+
+@router.post('/prune')
+async def prune_runs(payload: PruneRequest, admin=Depends(require_admin)):
+    """Delete (or list, with ``dry_run``) the oldest runs across every
+    workspace until the disk has ``min_free_gb`` free: the nightly cleanup,
+    on demand."""
+    return await asyncio.to_thread(_prune, payload.min_free_gb, payload.dry_run)
 
 
 @router.post('/users')

@@ -75,6 +75,9 @@ export const api = {
   adminAllow: (entry) => json('POST', '/api/admin/allowlist', { entry }),
   adminDisallow: (entry) => request(`/api/admin/allowlist?entry=${encodeURIComponent(entry)}`,
                                     { method: 'DELETE' }),
+  adminSettings: (settings) => json('POST', '/api/admin/settings', settings),
+  adminPrune: (minFreeGb, dryRun) => json('POST', '/api/admin/prune',
+                                          { min_free_gb: minFreeGb, dry_run: dryRun }),
 
   // --- library ---------------------------------------------------------
   listFiles: () => request('/api/files'),
@@ -129,6 +132,7 @@ export const api = {
   // --- runs ------------------------------------------------------------
   defaults: () => request('/api/runs/defaults'),
   listRuns: () => request('/api/runs'),
+  runStorage: () => request('/api/runs/storage'),
   createRun: (payload) => json('POST', '/api/runs', payload),
   runStatus: (id) => request(`/api/runs/${id}/status`),
   runLog: (id) => request(`/api/runs/${id}/log`),

@@ -298,6 +298,22 @@ class AllowlistEntry(BaseModel):
     entry: str = Field(max_length=320)
 
 
+class AdminSettings(BaseModel):
+    """Site settings changed from the Admin page. ``storage_limit_gb`` 0 is
+    no limit."""
+    model_config = ConfigDict(extra='forbid')
+
+    storage_limit_gb: float = Field(ge=0, le=10_000)
+
+
+class PruneRequest(BaseModel):
+    """Delete the oldest runs until the disk has ``min_free_gb`` free."""
+    model_config = ConfigDict(extra='forbid')
+
+    min_free_gb: float = Field(ge=0, le=10_000)
+    dry_run: bool = True
+
+
 class SearchSettings(BaseModel):
     """A run's database search settings, changed after the run from
     Feature Info: the ppm window, the ion forms, and the fragments an MS/MS

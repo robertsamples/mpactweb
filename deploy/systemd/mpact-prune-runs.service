@@ -5,4 +5,4 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /usr/local/sbin/mpact-prune-runs --min-free-gb 10
+ExecStart=/usr/bin/python3 /opt/mpactweb/deploy/prune_runs.py --min-free-gb 10
