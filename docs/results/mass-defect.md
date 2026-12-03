@@ -30,6 +30,9 @@ sulfur −0.873 mDa/Da). So the slope a series traces hints at its chemistry:
   <figcaption markdown="span">Where classes of [RefMet](https://www.metabolomicsworkbench.org) metabolites fall on a mass defect plot.</figcaption>
 </figure>
 
+[Reference regions](#reference-regions) draws the same kind of map for natural
+product classes on the plot itself.
+
 ## Guidelines
 
 **Mass Defect Guidelines** draws three reference lines: saturated hydrocarbons,
@@ -41,6 +44,41 @@ perbromocarbons and polycarbonic acids.
   acid and perbromocarbon lines.
 - Singly charged ions made of C, H, N, O, P, S, Cl and I cannot fall between
   the perbromocarbon and hydrocarbon lines.
+
+## Reference regions
+
+**Reference regions** shades where the natural products of a compound class
+fall, so features can be compared with the classes they might belong to. Pick
+one or more classes from the list:
+
+- Fatty acids
+- Polyketides
+- Shikimates and Phenylpropanoids
+- Terpenoids
+- Alkaloids
+- Amino acids and Peptides
+- Carbohydrates
+- Nucleosides
+
+Each class is drawn as three nested shapes: the smallest regions that hold 50,
+80 and 95% of its compounds, darkest in the middle. The compounds are those of
+the MS1 compound database, classed by their NPClassifier pathway in COCONUT,
+with nucleosides and nucleotides as a class of their own. They are plotted as
+the ion the run measures, `[M+H]+` for a positive-mode run and `[M-H]-` for a
+negative-mode one.
+
+<figure markdown="span">
+  ![Fatty acid and carbohydrate reference regions on the demo's mass defect plot](../images/mass-defect-reference.png)
+  <figcaption markdown="span">Reference regions for fatty acids (orange) and carbohydrates (pink) on the demo. Fatty acids climb steeply with mass; carbohydrates stay low.</figcaption>
+</figure>
+
+The regions overlap a great deal, particularly below m/z 500, so a feature
+inside a region is only consistent with that class, not assigned to it. They
+are most useful for the classes that separate well, such as lipids against
+sugars and glycosides, and for spotting a group of features that sits apart
+from every region. The regions come with the server
+(`server/data/massdefect_reference.json`); a server without the file shows no
+**Reference regions** list.
 
 ## Searching for analogues
 

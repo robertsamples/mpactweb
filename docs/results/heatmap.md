@@ -22,6 +22,12 @@ across samples, which makes co-regulated groups of features easy to pick out.
 - **Use Sample/Group Names:** short `<group>_b<n>_s<m>` labels instead of
   injection file names.
 - **Colour:** the colour map. All six options are perceptually uniform.
+- **Table rows only:** build the heatmap from only the features listed in
+  [Feature Info](feature-info.md). Rows and columns are clustered again from
+  those features alone, so a narrowed list, such as the features with a
+  database hit or the significant ones on the volcano plot, gets its own
+  clustering rather than a slice of the full one. The line under the plot
+  then counts table rows instead of features.
 
 Click a cell to select its feature; ++ctrl++ + click adds to the selection.
 

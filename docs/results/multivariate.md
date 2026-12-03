@@ -26,14 +26,10 @@ samples resemble each other.
 
 - **Scores** (default): one point per sample, coloured by group, with an
   ellipse marking each group's 2σ confidence region.
-- **Loadings**: the 25 features that contribute most to the two displayed
-  components, as arrows from the origin. A feature selected elsewhere is
-  marked here too.
+- **Loadings**: one point per feature, placed by its loading on the two
+  displayed components. See [Loadings](#loadings).
 
-<figure markdown="span">
-  ![PCA loadings: the features that drive the separation](../images/multivariate-loadings.png)
-  <figcaption markdown="span">PCA loadings: the 25 features that contribute most to the two displayed components.</figcaption>
-</figure>
+**Points**
 
 - **Biological Replicates** (default): technical replicates are averaged, one
   point per sample.
@@ -42,3 +38,27 @@ samples resemble each other.
 
 Clicking a score point selects that injection, which is then shown in the
 status bar.
+
+## Loadings
+
+Every filtered feature is drawn, so the plot shows the whole spread of
+loadings rather than only the largest. Features far from the origin drive the
+separation along that axis, and features near the origin contribute little.
+
+<figure markdown="span">
+  ![PCA loadings of every feature, with the 25 largest labelled](../images/multivariate-loadings.png)
+  <figcaption markdown="span">PCA loadings of the demo's 896 features. The 25 with the largest loadings on these two components are labelled with their m/z.</figcaption>
+</figure>
+
+- **Labels** (default 25): how many features are labelled with their m/z,
+  those with the largest loadings on the two displayed components first.
+  Labels that would overlap are left off; hover over a point for its name.
+- **Arrows**: draw arrows from the origin to the labelled features.
+- **Table rows only**: draw only the features listed in
+  [Feature Info](feature-info.md).
+
+Loadings are one point per feature, so clicking a point, or using the box and
+lasso tools, selects features here, and a feature selected on another plot is
+marked. Selecting the
+features at one end of an axis and opening the volcano plot or the heatmap
+shows how they differ between groups.

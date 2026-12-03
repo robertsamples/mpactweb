@@ -87,8 +87,9 @@ internal). An administrator can override any account's role. The account
 columns sort by clicking their headers.
 
 The Storage section sets a storage limit per account, in GB, for every role.
-An account over it cannot start an analysis until it deletes old ones from
-Previous analyses, and the Run page says so. Free space deletes the oldest
+It counts everything in the account's workspace, uploads included. An account
+over it cannot start an analysis until it deletes old ones from Previous
+analyses, and the Run page says so. Free space deletes the oldest
 analyses of every account until the disk has the free space asked for. It
 lists them first, and keeps running analyses and uploaded files.
 

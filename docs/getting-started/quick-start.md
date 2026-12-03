@@ -32,8 +32,9 @@ biological groups found in the metadata appear at the bottom of the page.
 
 The defaults suit the demo, so you can skip this step. To see what they are:
 
-- **Filtering Settings** turns on all four filters, uses `Blanks` as the blank
-  group, and sets the CV threshold to 0.2.
+- **Filtering Settings** turns on the mass defect, mispicked-peak, blank, CV
+  and in-source filters, uses `Blanks` as the blank group, and sets the CV
+  threshold to 0.2.
 - **Analysis Settings** chooses the two groups the statistics compare. For this
   dataset, set **Experimental Group** to `250um_Ce` and **Control Group** to
   `0um_Ce`.
@@ -49,7 +50,8 @@ a few seconds, and the chip in the top bar changes to **Analysis complete**.
 The tabs under **Results** in the sidebar are now enabled.
 
 1. **Data Review** reports how many features each filter removed and how
-   reproducible the data are.
+   reproducible the data are. About 900 of the demo's 4,956 features pass
+   every filter.
 2. **Volcano** shows which features change between the two groups you chose.
    Click a point to open its details in the panel on the right.
 3. **Feature Info** lists every feature in a sortable table. The first time

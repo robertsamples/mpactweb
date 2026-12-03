@@ -11,7 +11,8 @@
 2. **Run chip and Previous analyses.** The chip shows the analysis you are
    looking at and its state. **Previous analyses** opens the list of your
    earlier analyses. See
-   [Running and managing runs](../setup/running.md).
+   [Running and managing runs](../setup/running.md). **Docs**, beside them,
+   opens this documentation.
 3. **Plot controls.** Options for the current plot, such as thresholds, views
    and colour maps. Changes redraw the plot immediately.
 4. **Plot toolbar.** Navigation, selection tools and image export. See below.
@@ -55,10 +56,11 @@ make room for the others.
 - **MS2 spectrum:** the feature's fragment spectrum, if you supplied a fragment
   database. After an MS/MS library search it is drawn as a mirror plot against
   the best library match. When the feature has a database match, its peaks are
-  labelled with [fragment formulae](../results/feature-info.md#ms1-search-natural-products-atlas)
+  labelled with [fragment formulae](../results/feature-info.md#ms1-search-coconut-and-npatlas)
   consistent with that match's formula.
-- **Database matches:** Compound database and MS/MS library hits, with
-  structures. Step through them with the arrows.
+- **Database matches:** compound database hits under **Compounds** and
+  spectral matches under **MS/MS library**, with structures. Step through them
+  with the arrows; **Sort** orders the compound hits by mass error or score.
 
 Drag the boundary between the panel and the plot to resize it, or double-click
 the boundary to reset its width. The **›** button in the panel header hides it
@@ -70,7 +72,7 @@ The dashed circle next to the feature name flags the feature. See
 
 <figure markdown="span">
   ![The details panel showing an MS2 mirror plot and an MS/MS library match](../images/details-rail-msms.png){ width="320" }
-  <figcaption markdown="span">The details panel. The feature's MS2 spectrum (top) is mirrored against the matching library spectrum (bottom), and the match is listed below.</figcaption>
+  <figcaption markdown="span">The details panel. The feature's MS2 spectrum (top) is mirrored against the matching library spectrum (bottom), with its peaks labelled by fragment formula, and the match is listed below.</figcaption>
 </figure>
 
 ## Links

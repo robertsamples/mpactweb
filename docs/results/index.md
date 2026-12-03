@@ -15,6 +15,7 @@ Info table, and its details fill the panel on the right.
 | Select one feature | Click a point, heatmap cell or table row |
 | Add or remove a feature | ++ctrl++ + click |
 | Select a region of a plot | Box or lasso tool in the plot toolbar; hold ++shift++ to add |
+| Select the features in a group combination | Click its bar in the [UpSet plot](group-analysis.md#selecting-from-the-plot) |
 | Select a range of table rows | ++shift++ + click, or ++shift++ + arrow keys |
 | Select every listed row | ++ctrl+a++ in the Feature Info table |
 | Step through the table | ++up++ and ++down++ |
@@ -25,9 +26,10 @@ Click a name to show that feature's details, **×** to drop it, or export the
 whole selection as a CSV. Selecting a set of features in the table and opening
 the volcano plot is a quick way to make a figure that marks them.
 
-Plots of samples rather than features (the ordination and the sample
+Plots of samples rather than features (the ordination scores and the sample
 correlation matrix) select an injection instead. The status bar then shows the
-injection and its biological group.
+injection and its biological group. The ordination loadings are one point per
+feature and select features.
 
 ## Flags
 
@@ -52,6 +54,12 @@ called **Plot table rows only**). When it is on, plots draw only the features
 currently listed in the Feature Info table. Use the table's filters to narrow
 the list, for example to features with a database hit from one genus, and the
 plots follow.
+
+The volcano, m/z vs RT, mass defect and 3D fold change plots and the
+[loadings](multivariate.md#loadings) hide the other features. The
+[heatmap](heatmap.md#controls) is clustered again from the listed features.
+The setting is shared, so turning it on or off on one plot changes it on all
+of them. The checkbox appears once Feature Info has been opened for the run.
 
 ## Saving plots
 

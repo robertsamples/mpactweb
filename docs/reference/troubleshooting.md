@@ -36,6 +36,16 @@ to see which filter removes the most. Common causes are the wrong blank group,
 a relative threshold set too high, or a CV threshold too strict for a small or
 chemically diverse dataset.
 
+**Run is greyed out and the Run tab reports a storage limit.**
+Your analyses and uploads take more space than the server allows per account.
+Delete old analyses from **Previous analyses**, or remove unused files from the
+library. See [Storage limit](../setup/running.md#storage-limit).
+
+**The Multimodality score is high, or the CV plot has steps at its dotted lines.**
+Many features were detected in only some injections of a sample. Check gap
+filling or the minimum peak height in the peak picking software. See
+[Missing injections](../results/data-review.md#missing-injections).
+
 **The MS1 or MS/MS search buttons are missing.**
 The server does not have the reference data installed. See
 [Reference data](../self-hosting/index.md#reference-data).

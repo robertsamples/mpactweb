@@ -19,7 +19,8 @@ significantly lower ones are **Depleted** (blue), and the rest are grey.
 | Table rows only | off | Plot only the features listed in [Feature Info](feature-info.md) |
 
 The line under the plot names the comparison and counts the features in each
-class.
+class. With [Dynamic FDR](feature-info.md#dynamic-fdr) on in Feature Info, the
+y axis uses the dynamic q-values of the listed features.
 
 Features detected in only one of the two groups have no finite fold change.
 They are given a fold change of 100 (or 0.01) and line up in columns at the

@@ -22,7 +22,7 @@ feature ID, m/z and retention time.
 | `<name>_normfactors.csv` | Only with sample normalization: each sample's relative signal and the factor applied |
 | `<name>_groupaverages.csv` | Average abundance of each feature in each group, in long format |
 | `<name>_summarydata.csv` | Every group statistic in wide format: average abundance per group, biological and technical relative standard deviations and n, the combined uncertainty, and the effective n (Welch-Satterthwaite) |
-| `iondict.csv` | One row per feature, including those removed by filters: m/z, retention time, mass defect, which filters it passed, median CV, groups detected in, maximum abundance, fold change, −log p, −log q and database hit count |
+| `iondict.csv` | One row per feature, including those removed by filters: m/z, retention time, mass defect, which filters it passed, mean and median CV, the samples each CV came from and the share of them with a [missing injection](data-review.md#missing-injections), groups detected in, maximum abundance, fold change, −log p, −log q and database hit count |
 | `analysisinfo.txt` | Run summary and every parameter, as shown on the [Data Review](data-review.md#summary) tab |
 | `adduct_attribution.csv` | Only when the [beta adduct filter](../setup/filtering.md#beta-adduct-filter) was on: each group's kept feature and the ion forms removed for it |
 | `<name>.mpct` | Session file with the input files and settings |

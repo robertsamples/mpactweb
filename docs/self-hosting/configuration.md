@@ -28,6 +28,7 @@ memory. Allow one concurrent job per 2 cores and 4 GB.
 | `MPACT_TAXONOMY_PATH` | `server/data/npatlas_taxonomy.tsv` | Genus lineages for NPAtlas organisms, read when building the database |
 | `MPACT_SIDERITE_KEYS_PATH` | `server/data/siderite_inchikeys.txt` | Structures for the siderophore filter |
 | `MPACT_MSMS_DIR` | `<reference>/msms` | Compiled MS/MS libraries, one directory each |
+| `MPACT_MASSDEFECT_REFERENCE_PATH` | `server/data/massdefect_reference.json` | Compound class regions for the [mass defect plot](../results/mass-defect.md#reference-regions). Ships with the code; rebuild with `scripts/build_massdefect_reference.py` after rebuilding the compound database |
 | `MPACT_ROLE_WITHOUT_ACCOUNTS` | `internal` | Without email accounts, everyone's role; `cms` also searches the internal MS/MS libraries |
 
 ## Performance

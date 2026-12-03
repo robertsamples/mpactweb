@@ -85,6 +85,25 @@ someone who takes a summer off loses their results.
 docker compose -f deploy/docker-compose.prod.yml exec mpactweb du -sh /data
 ```
 
+To keep the disk from filling, `deploy/systemd/` has a nightly timer that
+deletes the oldest analyses until 10 GB is free. It skips analyses that are
+still running and never touches uploads or accounts. Install it on the host:
+
+```bash
+sudo cp deploy/systemd/mpact-prune-runs.service deploy/systemd/mpact-prune-runs.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mpact-prune-runs.timer
+sudo python3 deploy/prune_runs.py --dry-run     # list what it would delete
+```
+
+The service expects the code at `/opt/mpactweb`; edit `ExecStart` if yours is
+elsewhere. The script finds the `deploy_mpact-data` Docker volume by itself;
+`--data` points it at another data directory, and `--min-free-gb` changes the
+target. With email accounts, the **Free space** button on the Accounts page
+runs the same cleanup on demand, and a per-account storage limit stops one
+account from filling the disk. See
+[Sign-in and accounts](authentication.md).
+
 **Moving to another host.** Restore the data volume, copy `deploy/mpact.env`,
 and start the stack. Keep the same `MPACT_SECRET_KEY` (or restore the
 generated `secret.key` with the volume), or accounts will find empty

@@ -28,6 +28,16 @@ see what happened.
 Some servers run only one or two analyses at a time. If yours is busy, the run
 waits in a queue and starts by itself.
 
+## Storage limit
+
+A server may set a storage limit per account. When your analyses take up more
+than the limit, the Run tab says how much space they use and **Run** is
+disabled. Delete analyses you no longer need from **Previous analyses** (the
+notice has a button that opens it), and **Run** comes back as soon as you are
+under the limit. Uploaded files count too, so removing files you no longer
+need from the library on [File Selection](file-selection.md#uploading-files)
+also frees space.
+
 ## Previous runs
 
 **Previous analyses** in the top bar lists every analysis in your workspace,
@@ -45,6 +55,7 @@ newest first.
   way to try a different CV threshold or a different pair of groups.
 - **Delete** removes the run and its output files.
 
-Old runs may be deleted after a period of inactivity set by the server
-operator. Download anything you want to keep from the
-[Downloads](../results/downloads.md) tab.
+A server may delete old analyses: a workspace left unused for a period the
+operator sets, or the oldest analyses on the server when its disk runs low.
+Download anything you want to keep from the [Downloads](../results/downloads.md)
+tab; the `.mpct` session file sets the analysis up again.

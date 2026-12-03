@@ -17,11 +17,14 @@ the arrow keys move through it.
    already has a flag of that colour, and then takes their flags off.
 2. **Display.** **Show filtered out** adds the features removed by
    the filters, which are hidden by default. **Plot table rows only** limits
-   every plot to the rows listed here. **Flags in plots** marks flagged
-   features on the plots. The **▾** button hides or shows the filter rows.
+   every plot to the rows listed here. **Dynamic FDR** recalculates q over
+   those rows (see [Dynamic FDR](#dynamic-fdr)). **Flags in plots** marks
+   flagged features on the plots. The **▾** button hides or shows the filter
+   rows.
 3. **Hit filters.** List only features with a database match that meets every
    criterion you set. See [Filtering by database match](#filtering-by-database-match).
-4. **Searches.** Run or re-run the MS1 and MS/MS searches. See below.
+4. **Searches.** Run or re-run the MS1 and MS/MS searches, and change their
+   [search settings](#search-settings).
 5. **Sel and Flag columns.** **Sel** ticks the selected features; click a tick
    to add or remove that row. **Flag** shows each feature's flag colour; click
    the cell to flag that row with the current colour.
@@ -127,6 +130,11 @@ spectrum is unlikely to be right.
 
 **Apply** searches again: MS1, and MS/MS if the run has been searched. Taxa
 are filtered with the hit filters below.
+
+<figure markdown="span">
+  ![The Search settings dialog for a positive-mode run](../images/search-settings.png){ width="560" }
+  <figcaption markdown="span">Search settings for a positive-mode run, with the default adducts ticked.</figcaption>
+</figure>
 
 ### MS/MS library search
 
