@@ -34,8 +34,8 @@ def test_core_imports_cleanly():
     from sys.path afterwards (app.core removes its entry once loaded)."""
     from app import core
 
-    for name in ('MSFaST', 'ionfilter', 'mpact_stats', 'groupsets', 'ordination',
-                 'pvclust', 'clusterpurity', 'qualityscore', 'treefilters',
+    for name in ('MSFaST', 'analysissettings', 'msfastio', 'ionfilter', 'mpact_stats',
+                 'groupsets', 'ordination', 'pvclust', 'clusterpurity', 'qualityscore', 'treefilters',
                  'biogroups', 'dbsearch', 'translators', 'getfragdb',
                  'mspwriter', 'csvcache', 'mzmineimport', 'npatlasupdate'):
         assert hasattr(core, name), f'app.core does not expose {name}'
@@ -49,15 +49,36 @@ def test_pipeline_entry_points_have_the_expected_shape():
     surface here rather than mid-run."""
     import inspect
 
-    from app.core import MSFaST, biogroups, groupsets, qualityscore
+    from app.core import MSFaST, analysissettings, biogroups, groupsets, msfastio, qualityscore
 
-    assert list(inspect.signature(MSFaST.run_MSFaST).parameters) == ['params']
+    # The analysis, one step at a time (runner.execute).
+    assert list(inspect.signature(analysissettings.AnalysisSettings.from_params).parameters) == \
+        ['params', 'check']
+    assert list(inspect.signature(msfastio.read_peak_table).parameters) == \
+        ['peaktable', 'samplelist', 'metadata']
+    assert list(inspect.signature(MSFaST.analyze).parameters) == ['table', 'settings']
+    assert list(inspect.signature(msfastio.write_outputs).parameters) == \
+        ['analysis', 'outputdir', 'peaktable', 'header']
+    assert list(inspect.signature(msfastio.write_analysisinfo).parameters) == \
+        ['path', 'analysis', 'peaktable', 'samplelist', 'metadata', 'runtime']
     assert list(inspect.signature(groupsets.build_query_dict).parameters) == \
         ['model', 'graphfilters']
     assert list(inspect.signature(biogroups.compute_biological_groups).parameters) == \
         ['extractmetadatafilename', 'samplelistfilename', 'filename']
     assert list(inspect.signature(qualityscore.compute_cv_quality).parameters) == \
         ['iondict', 'average_n']
+
+
+def test_the_analysis_carries_what_the_post_run_step_reads():
+    """runner._post_run works on the analysis in memory; losing one of these
+    upstream would fail a run after all of its filtering and statistics."""
+    import dataclasses
+
+    from app.core import MSFaST
+
+    fields = {field.name for field in dataclasses.fields(MSFaST.Analysis)}
+    for name in ('iondict', 'ionfilters', 'groupionlists', 'groupsets', 'normfactors'):
+        assert name in fields, f'MSFaST.Analysis has no {name}'
 
 
 def test_no_qt_dependency_anywhere_in_the_server():

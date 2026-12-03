@@ -1,23 +1,27 @@
 """The child-process entry point that executes one analysis run.
 
-Runs in its own OS process (see ``jobs.py``) for three reasons:
+Runs in its own OS process (see ``jobs.py``) for two reasons:
 
-1. ``MSFaST``/``filter``/``stats`` communicate through a module-level
-   ``global analysis_params``. Two concurrent runs inside one interpreter
-   would overwrite each other's parameters mid-pipeline. Process isolation
-   makes that structurally impossible without touching the vendored code.
-2. The pipeline is CPU-bound pandas/numpy work; it must not sit on the
+1. The pipeline is CPU-bound pandas/numpy work; it must not sit on the
    server's event loop.
-3. ``pvclust`` spawns its own worker pool for bootstrap dendrograms. A
+2. ``pvclust`` spawns its own worker pool for bootstrap dendrograms. A
    non-daemonic child process can have children of its own; a thread-pool or
    daemonic worker could not.
 
 The sequence below mirrors ``MainWindow.run_analysis`` ->
 ``AnalysisWorker.run`` -> ``MainWindow._finish_analysis`` in the desktop app,
 minus the Qt plot construction: convert the peak table, resolve biological
-groups, build parameters, call ``run_MSFaST``, then do the same post-run
+groups, build parameters, run the analysis, then do the same post-run
 bookkeeping the desktop does (``maxval``, the volcano plot's ``logfc``
 column, ``export_filtered_outputs``, ``write_save``).
+
+The analysis takes the same steps as the desktop's ``run_MSFaST``, called one
+at a time: read the input sheets (``msfastio.read_peak_table``), run every
+stage in memory (``MSFaST.analyze``), write the output files
+(``msfastio.write_outputs``, ``write_analysisinfo``). The post-run steps then
+take iondict, the ion lists and the normalization factors from the analysis
+instead of reading them back. The exports and the .mpct save still read the
+output files they are made from, as the desktop's do.
 """
 
 import json
@@ -71,7 +75,7 @@ def execute(session_id, run_id):
     # stack should be loaded inside the child's own working directory setup.
     from . import inspect as inspection, msdial, params as params_builder
     from . import samplemap, storage
-    from .core import MSFaST, biogroups, mzmineimport, translators
+    from .core import MSFaST, analysissettings, biogroups, msfastio, mzmineimport, translators
 
     session = storage.Session(session_id)
     run = storage.Run(session, run_id)
@@ -149,12 +153,24 @@ def execute(session_id, run_id):
             json.dumps(params_builder.params_to_json(params, model), indent=2))
 
         # --- 4. the pipeline, unmodified ----------------------------------
+        # run_MSFaST's steps (see the module docstring). The settings are
+        # read first, so a missing one stops the run before any work.
         _stage(run, 'Filtering and statistics')
-        result = MSFaST.run_MSFaST(params)
+        started = time.time()
+        pipeline_settings = analysissettings.AnalysisSettings.from_params(params)
+        peaks = msfastio.read_peak_table(params.filename, params.samplelistfilename,
+                                         params.extractmetadatafilename)
+        analysis = MSFaST.analyze(peaks.table, pipeline_settings)
 
-        # --- 5. post-run bookkeeping (desktop: _finish_analysis) ----------
+        # --- 5. outputs and post-run bookkeeping (desktop: _finish_analysis)
         _stage(run, 'Writing outputs')
-        _post_run(run, params, result, model, warnings)
+        outputdir = Path(params.outputdir)
+        _add_logfc(analysis)
+        msfastio.write_outputs(analysis, outputdir, params.filename, peaks.header)
+        msfastio.write_analysisinfo(outputdir / 'analysisinfo.txt', analysis, params.filename,
+                                    params.samplelistfilename, params.extractmetadatafilename,
+                                    time.time() - started)
+        _post_run(run, params, analysis, model, warnings)
 
         _write_status(run, state='complete', stage='complete',
                       finished_at=time.time(), warnings=warnings,
@@ -173,11 +189,27 @@ def execute(session_id, run_id):
         return 1
 
 
-def _post_run(run, params, result, model, warnings):
-    """Everything the desktop does after ``run_MSFaST`` returns, minus plots."""
-    import numpy as np
-    import pandas as pd
+def _add_logfc(analysis):
+    """Add the volcano plot's log2 fold change to the analysis's iondict.
 
+    On the desktop this column is added to iondict.csv as a side effect of
+    drawing the volcano plot. Here it is added before iondict.csv is written,
+    so the column exists whether or not anyone opens that tab.
+    """
+    import numpy as np
+
+    iondict = analysis.iondict
+    if 'fc' in iondict.columns and 'logfc' not in iondict.columns:
+        with np.errstate(divide='ignore', invalid='ignore'):
+            analysis.iondict = iondict.assign(logfc=np.log2(iondict['fc']))
+
+
+def _post_run(run, params, analysis, model, warnings):
+    """Everything the desktop does after the analysis, minus plots.
+
+    ``analysis`` is the ``MSFaST.Analysis`` of the run, whose output files
+    have already been written.
+    """
     from .core import translators
 
     outputdir = Path(params.outputdir)
@@ -185,24 +217,15 @@ def _post_run(run, params, result, model, warnings):
     # maxval: the desktop reads it off iondict for abundance-tied point
     # opacity on the m/z-vs-RT and mass-defect plots. Persisted here so the
     # plot endpoints don't each recompute it.
-    iondict_path = outputdir / 'iondict.csv'
-    iondict = pd.read_csv(iondict_path, sep=',', header=[0], index_col=None)
+    iondict = analysis.iondict
     maxval = float(iondict['logmax'].max()) if 'logmax' in iondict else 0.0
-
-    # logfc: on the desktop this column is added to iondict.csv as a side
-    # effect of drawing the volcano plot. Do it here instead so the column
-    # exists whether or not anyone opens that tab.
-    if 'fc' in iondict.columns and 'logfc' not in iondict.columns:
-        with np.errstate(divide='ignore', invalid='ignore'):
-            iondict['logfc'] = np.log2(iondict['fc'])
-        iondict.to_csv(iondict_path, header=True, index=False)
 
     # Per-feature-set ion lists. The pipeline returns these in memory only;
     # the web layer needs them per request, so persist the membership rather
     # than re-deriving the groupset rules on every plot call.
     sets_payload = []
     for key in params.querylist:
-        groupset = result.groupsets[key]
+        groupset = analysis.groupsets[key]
         sets_payload.append({
             'key': key,
             'name': groupset.legendname,
@@ -215,26 +238,25 @@ def _post_run(run, params, result, model, warnings):
 
     # Filter-level ion lists, for the treemap/upset/feature-quality views that
     # the desktop reads off ``parent.ionfilters`` / ``parent.groupionlists``.
-    filter_counts = {name: len(getattr(result.ionfilters[name], 'ions', []))
-                     for name in result.ionfilters}
+    filter_counts = {name: len(getattr(analysis.ionfilters[name], 'ions', []))
+                     for name in analysis.ionfilters}
     group_ion_counts = {str(name): len(ions)
-                        for name, ions in result.groupionlists.items()}
+                        for name, ions in analysis.groupionlists.items()}
     (outputdir / 'runmeta.json').write_text(json.dumps({
         'maxval': maxval,
         'filter_counts': filter_counts,
         'group_ion_counts': group_ion_counts,
-        'blank_ions': list(result.groupionlists.get(params.blnkgrp, []))
+        'blank_ions': list(analysis.groupionlists.get(params.blnkgrp, []))
         if params.blnkfltr else [],
     }))
 
     # Beta sample normalization: a factor far from 1 is more often a group
     # with different contents (a media blank, a strain that makes more) than
     # a dilution, so say so where the run's warnings are shown.
-    factors_path = outputdir / (Path(params.filename).stem + '_normfactors.csv')
-    if getattr(params, 'samplenorm', 'none') in ('pqn', 'sum') and factors_path.exists():
+    if analysis.normfactors is not None:
         from .core import mpact_stats
         limit = mpact_stats.EXTREME_FACTOR
-        factors = pd.read_csv(factors_path)
+        factors = analysis.normfactors.reset_index()   # Group, Sample, ... as columns
         relative = factors['relative signal']
         extreme = factors[(relative < 1 / limit) | (relative > limit)]
         if len(extreme):

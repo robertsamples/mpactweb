@@ -35,6 +35,8 @@ MANIFEST_PATH = VENDOR_DIR / 'VENDOR_MANIFEST.json'
 VENDORED_MODULES = (
     # analysis pipeline (the actual "backend", called unmodified)
     'MSFaST.py',
+    'analysissettings.py',
+    'msfastio.py',
     'filter.py',
     'stats.py',
     'groupsets.py',

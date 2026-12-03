@@ -11,7 +11,7 @@ that depend on Qt and those that do not.
 
 | Qt-free (copied) | Qt-dependent (replaced) |
 |---|---|
-| `MSFaST.py`, `filter.py`, `stats.py`, `groupsets.py` | `main.py`, `ui_*.py` |
+| `MSFaST.py`, `analysissettings.py`, `msfastio.py`, `filter.py`, `stats.py`, `groupsets.py` | `main.py`, `ui_*.py` |
 | `ordination.py`, `pvclust.py`, `clusterpurity.py`, `qualityscore.py`, `treefilters.py`, `biogroups.py`, `dbsearch.py` | `plotting.py` |
 | `translators.py`, `getfragdb.py`, `mspwriter.py`, `csvcache.py`, `mzmineimport.py` | `dialogs.py`, `searchtree.py`, `svgloader.py`, `files*.py` |
 
@@ -20,10 +20,18 @@ The Qt-free modules are copied into `server/mpact_core/` and pinned by hash in
 and during the Docker build, so a local edit to a vendored file fails the
 build. Changes go upstream first and are then synced.
 
-`run_MSFaST(params)` uses only pandas, NumPy and the filesystem, and the
-compute parts of several plots (`ordination`, `clusterpurity`,
-`qualityscore`) were already separate modules. Only the Qt-dependent modules
-in the right-hand column needed new code.
+The pipeline uses only pandas and NumPy, and the compute parts of several
+plots (`ordination`, `clusterpurity`, `qualityscore`) were already separate
+modules. Only the Qt-dependent modules in the right-hand column needed new
+code.
+
+A run takes the same steps as the desktop's `run_MSFaST(params)`, called one
+at a time from `app/runner.py`: `AnalysisSettings.from_params` reads the
+settings off the parameter object, `msfastio.read_peak_table` reads the input
+sheets, `MSFaST.analyze` runs every stage in memory, and
+`msfastio.write_outputs` and `write_analysisinfo` write the output files. The
+post-run steps take the feature table, ion lists and normalization factors
+from what `analyze` returned instead of reading them back from those files.
 
 ## Where the analysis runs
 
@@ -33,8 +41,6 @@ not practical:
 - `fastcluster` and `epam.indigo` are native extensions with no Pyodide builds.
 - The compound database (COCONUT, NPAtlas) is about 300 MB on disk and is
   read memory-mapped, as are the MS/MS libraries (about 600 MB).
-- `run_MSFaST` writes and re-reads CSV files between stages, so it needs a
-  real filesystem.
 
 Uploaded files go into a per-workspace library and are copied into each run.
 A user can run the same peak table again with different settings without
@@ -48,7 +54,7 @@ browser ── upload ──▶ library/<file id>/          (checked on arrival)
         ── run ─────▶ runs/<run id>/rawdata/      (copies, converted in place)
                           │
                           ▼  child process
-                      run_MSFaST(params)          (vendored)
+                      MSFaST.analyze              (vendored, in memory)
                           │
                           ▼
                       output/<peak table stem>/   (same layout as the desktop)
@@ -61,9 +67,6 @@ browser ── upload ──▶ library/<file id>/          (checked on arrival)
 
 Each analysis runs in its own spawned process:
 
-- `MSFaST`, `filter` and `stats` share parameters through a module-level
-  `global analysis_params`, so two runs in one interpreter would overwrite each
-  other's settings.
 - The work is CPU-bound and must stay off the server's event loop.
 - `pvclust` starts its own worker pool for bootstrap support, which a
   daemonic worker process cannot do.

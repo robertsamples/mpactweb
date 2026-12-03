@@ -2,9 +2,10 @@
 
 This is the web equivalent of ``MainWindow.enumerate_inputs`` in the desktop
 ``main.py``, and is deliberately written to be read side by side with it: same
-order, same derived values, same implicit defaults. The pipeline itself
-(``MSFaST.run_MSFaST``) is vendored unmodified, so everything it needs has to
-be assembled here exactly as the Qt version assembles it.
+order, same derived values, same implicit defaults. The pipeline itself is
+vendored unmodified and takes its settings from this object (the runner calls
+``AnalysisSettings.from_params``), so everything it needs has to be assembled
+here exactly as the Qt version assembles it.
 """
 
 import json

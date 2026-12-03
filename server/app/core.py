@@ -41,7 +41,9 @@ _inserted = str(VENDOR_DIR)
 sys.path.insert(0, _inserted)
 try:
     # --- the analysis pipeline itself, called unmodified -------------------
-    import MSFaST                      # noqa: E402  run_MSFaST, analysis_parameters
+    import MSFaST                      # noqa: E402  analyze, analysis_parameters
+    import analysissettings            # noqa: E402  AnalysisSettings.from_params
+    import msfastio                    # noqa: E402  read_peak_table, write_outputs
     import filter as ionfilter         # noqa: E402  aliased: shadows the builtin name
     import stats as mpact_stats        # noqa: E402  aliased: reads as scipy.stats otherwise
     import groupsets                   # noqa: E402  GroupSet, GroupSetModel, build_query_dict
@@ -79,9 +81,6 @@ finally:
 #   * FutureWarning: it writes "rt_mz" text ids into a column pandas typed as
 #     numbers. pandas 2.2 (pinned in requirements.txt, as upstream pins it)
 #     converts the column, as it always has; only a later pandas would refuse.
-# MSFaST.run_MSFaST raises the same DtypeWarning when it reads the filtered
-# table's three header rows (group, sample, injection) along with the numbers
-# to write the analysis info file.
 # The code cannot be edited here (see the module docstring), so these are
 # filtered, for those modules and messages only. Fix upstream, and drop
 # this, before moving to a pandas that turns the FutureWarning into an error.
@@ -92,7 +91,6 @@ import warnings as _warnings
 import pandas as _pd
 
 _warnings.filterwarnings('ignore', category=_pd.errors.DtypeWarning, module='mzmineimport')
-_warnings.filterwarnings('ignore', category=_pd.errors.DtypeWarning, module='MSFaST')
 _warnings.filterwarnings('ignore', category=FutureWarning, module='mzmineimport',
                          message='Setting an item of incompatible dtype')
 
@@ -123,7 +121,7 @@ structures_available = rdkit_available or indigo_available
 
 
 __all__ = [
-    'MSFaST', 'ionfilter', 'mpact_stats', 'groupsets',
+    'MSFaST', 'analysissettings', 'msfastio', 'ionfilter', 'mpact_stats', 'groupsets',
     'ordination', 'pvclust', 'clusterpurity', 'qualityscore', 'treefilters',
     'biogroups', 'dbsearch',
     'translators', 'getfragdb', 'mspwriter', 'csvcache', 'mzmineimport',
