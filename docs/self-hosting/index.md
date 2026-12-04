@@ -1,3 +1,7 @@
+---
+description: "Installing MPACT on your own computer or server, with the compound database and MS/MS reference libraries for the database searches."
+---
+
 # Installation
 
 MPACT is a Python web server plus a static front end. Run it on your own

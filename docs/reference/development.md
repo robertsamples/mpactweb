@@ -1,3 +1,7 @@
+---
+description: "Developing MPACT Web. Code layout, running the tests, the vendored analysis pipeline, and building this documentation."
+---
+
 # Development
 
 ## Layout

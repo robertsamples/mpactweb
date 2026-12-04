@@ -1,3 +1,7 @@
+---
+description: "Deploying MPACT on a server with Docker Compose and Caddy, with HTTPS, backups, disk cleanup and hosting options."
+---
+
 # Deploying on a server
 
 For a lab or class server with a public hostname, the repository's `deploy/`

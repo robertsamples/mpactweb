@@ -1,3 +1,7 @@
+---
+description: "Environment variables for a self-hosted MPACT server, covering storage, reference data, performance, security and demo datasets."
+---
+
 # Configuration
 
 MPACT is configured with environment variables. Every one is optional and has

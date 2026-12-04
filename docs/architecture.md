@@ -1,3 +1,7 @@
+---
+description: "How MPACT Web is built. The FastAPI server, the vendored analysis pipeline, analysis jobs and the browser front end."
+---
+
 # Architecture
 
 MPACT Web is a FastAPI server that runs the MPACT analysis pipeline, plus a

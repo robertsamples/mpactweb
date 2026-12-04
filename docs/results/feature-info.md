@@ -1,3 +1,7 @@
+---
+description: "The MPACT feature table. Sorting and filtering, flags, dynamic FDR, MS1 matching against COCONUT and NPAtlas, and MS/MS library search."
+---
+
 # Feature Info
 
 Every feature in one table, with the [details panel](../getting-started/interface.md#the-details-panel)

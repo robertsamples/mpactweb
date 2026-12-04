@@ -1,3 +1,7 @@
+---
+description: "A five-minute walk through MPACT with the PTY087I2 Streptomyces demo dataset. Load the data, run the filters and statistics, and read the results."
+---
+
 # Quick start
 
 This walks through one complete analysis using the built-in demo dataset. It

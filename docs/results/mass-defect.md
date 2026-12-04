@@ -1,3 +1,7 @@
+---
+description: "Mass defect plots for untargeted metabolomics, with compound class reference regions, guidelines, and analogue search by formula steps."
+---
+
 # Mass Defect
 
 Each feature's mass defect (its m/z minus the nominal, integer mass) against

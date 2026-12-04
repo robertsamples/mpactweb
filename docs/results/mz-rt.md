@@ -1,3 +1,7 @@
+---
+description: "Every filtered feature at its m/z and retention time, coloured by Plot Feature Set."
+---
+
 # m/z vs RT
 
 Every filtered feature at its m/z (y) and retention time (x), coloured by

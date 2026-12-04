@@ -1,3 +1,7 @@
+---
+description: "The MPACT window. Sidebar, run chip, plot controls and toolbar, the details panel with abundance, MS2 spectrum and database matches, and the status bar."
+---
+
 # The interface
 
 <figure markdown="span">

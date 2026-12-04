@@ -1,3 +1,7 @@
+---
+description: "Uploading peak tables, sample lists, metadata and MS2 fragment files to MPACT, the demo datasets, and building sample sheets from injection names."
+---
+
 # File Selection
 
 <figure markdown="span">

@@ -1,3 +1,7 @@
+---
+description: "3D plot of m/z, retention time and log2 fold change for every filtered feature, coloured by Plot Feature Set."
+---
+
 # 3D Fold Change
 
 Each feature's m/z, retention time and log2 fold change (experimental over

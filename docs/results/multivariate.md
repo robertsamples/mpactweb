@@ -1,3 +1,7 @@
+---
+description: "PCA, PLS-DA and NMDS of untargeted metabolomics samples, with confidence ellipses, and loadings that show which features drive the separation."
+---
+
 # Multivariate
 
 Reduces the samples-by-features matrix to two dimensions so you can see which

@@ -1,3 +1,7 @@
+---
+description: "Sign-in for a self-hosted MPACT server. No sign-in, a shared access code, named users, or email accounts with roles and storage limits."
+---
+
 # Sign-in and accounts
 
 Sign-in is off by default. That is fine on your own computer and wrong on

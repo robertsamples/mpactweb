@@ -3,9 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MPACT</title>
-<meta name="description" content="MPACT: processing and visual exploration of untargeted LC-MS metabolomics data, in Browser.">
+<title>MPACT - Untargeted LC-MS metabolomics data analysis</title>
+<meta name="description" content="Free, open-source web software for untargeted LC-MS metabolomics. Peak table filtering, group statistics, multivariate plots and compound database matching.">
+<link rel="canonical" href="https://mpactms.org/">
 <link rel="icon" href="/favicon.ico">
+<!-- Link previews (Slack, email, social sites). -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MPACT">
+<meta property="og:url" content="https://mpactms.org/">
+<meta property="og:title" content="MPACT - Untargeted LC-MS metabolomics data analysis">
+<meta property="og:description" content="Free, open-source web software for untargeted LC-MS metabolomics. Peak table filtering, group statistics, multivariate plots and compound database matching.">
+<meta property="og:image" content="https://mpactms.org/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<!-- Structured data for search engines: the software, its authors and its paper. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "MPACT",
+  "alternateName": "Metabolomics Peak Analysis Computational Tool",
+  "description": "Free, open-source web software for untargeted LC-MS metabolomics: filtering of peak tables from Progenesis QI, MZmine, MS-DIAL and Metaboscape, group statistics, multivariate plots and compound database matching.",
+  "url": "https://mpactms.org/",
+  "applicationCategory": "ScientificApplication",
+  "applicationSubCategory": "Metabolomics, mass spectrometry",
+  "operatingSystem": "Any (web browser)",
+  "isAccessibleForFree": true,
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "softwareHelp": {"@type": "CreativeWork", "url": "https://docs.mpactms.org/"},
+  "sameAs": ["https://github.com/robertsamples/mpactweb", "https://github.com/robertsamples/mpact"],
+  "keywords": "untargeted metabolomics, LC-MS, mass spectrometry, peak table, blank filtering, CV filtering, in-source fragments, volcano plot, PCA, PLS-DA, NMDS, natural products, MS-DIAL, MZmine, Progenesis QI, Metaboscape",
+  "author": [
+    {"@type": "Person", "name": "Robert M. Samples", "url": "https://www.robertsamples.com/",
+     "sameAs": "https://orcid.org/0000-0003-1745-4052",
+     "affiliation": {"@type": "Organization", "name": "Center for Mass Spectrometry, Smith College"}},
+    {"@type": "Person", "name": "Yilu Chen", "sameAs": "https://orcid.org/0009-0001-3866-6452",
+     "affiliation": {"@type": "Organization", "name": "Department of Food Science, University of Massachusetts Amherst"}}
+  ],
+  "citation": {
+    "@type": "ScholarlyArticle",
+    "name": "Metabolomics Peak Analysis Computational Tool (MPACT): An Advanced Informatics Tool for Metabolomics and Data Visualization of Molecules from Complex Biological Samples",
+    "author": [{"@type": "Person", "name": "Robert M. Samples"}, {"@type": "Person", "name": "Sara P. Puckett"},
+               {"@type": "Person", "name": "Marcy J. Balunas"}],
+    "isPartOf": {"@type": "Periodical", "name": "Analytical Chemistry"},
+    "datePublished": "2023",
+    "url": "https://doi.org/10.1021/acs.analchem.2c04632"
+  }
+}
+</script>
 <script>
   // The app used to live here, and its links carry the view and run after
   // the '#' (mpactms.org/#review/r_...). The server never sees that part, so
@@ -19,14 +66,31 @@
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; min-height: 100vh; display: grid; place-items: center;
-    background: var(--bg); color: var(--text);
+    margin: 0; background: var(--bg); color: var(--text);
     font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
+  /* The first screen: name, one line, the two buttons, citation. */
+  .hero { min-height: 92vh; display: grid; place-items: center; }
   main { max-width: 34rem; padding: 2rem 1rem; text-align: center; }
   /* The icon is white line art: darken it on the light background. */
-  img { width: 56px; height: 56px; filter: invert(.85); }
-  @media (prefers-color-scheme: dark) { img { filter: none; } }
+  .icon { width: 56px; height: 56px; filter: invert(.85); }
+  @media (prefers-color-scheme: dark) { .icon { filter: none; } }
+  /* Below it: what the app does, one section per area, each with a screenshot. */
+  .features { max-width: 72rem; margin: 0 auto; padding: 0 1.5rem 3rem; }
+  .features section {
+    display: grid; grid-template-columns: minmax(14rem, 22rem) 1fr; gap: 2rem;
+    align-items: start; padding: 2rem 0; border-top: 1px solid var(--line);
+  }
+  .features h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+  .features p { margin: 0 0 .75rem; text-align: left; }
+  .features figure { margin: 0; }
+  .features figure img {
+    display: block; width: 100%; height: auto;
+    border: 1px solid var(--line); border-radius: 6px;
+  }
+  @media (max-width: 760px) {
+    .features section { grid-template-columns: 1fr; gap: 1rem; }
+  }
   h1 { margin: .5rem 0 0; font-size: 2rem; letter-spacing: .04em; }
   h1 span { color: var(--accent); }
   .tag { margin: .25rem 0 1.5rem; color: var(--muted); }
@@ -75,12 +139,13 @@
 </style>
 </head>
 <body>
+<div class="hero">
 <main>
-  <img src="/mpact-icon.png" alt="">
+  <img class="icon" src="/mpact-icon.png" alt="">
   <h1>M<span>PACT</span></h1>
   <div class="tag">Metabolomics Peak Analysis Computational Tool</div>
   <p>Filter, analyze and explore untargeted LC-MS metabolomics data from
-     Progenesis QI, MZmine, MS-DIAL or Metaboscape, in Browser.</p>
+     Progenesis QI, MZmine, MS-DIAL or Metaboscape, in the browser.</p>
   <div class="links">
     <a class="button primary" href="https://app.mpactms.org/">Open app</a>
     <a class="button" href="https://docs.mpactms.org/">Documentation</a>
@@ -100,6 +165,58 @@
     </div>
   </footer>
 </main>
+</div>
+
+<div class="features">
+  <section>
+    <div>
+      <h2>Filtering</h2>
+      <p>Removes mispicked peaks and isotopes, features found in solvent blanks,
+         features that do not reproduce across technical replicates, and in-source
+         fragments and adducts.</p>
+      <p>Data Review shows how many features each filter removed, where they sit in
+         m/z and retention time, and how reproducible the data are.</p>
+    </div>
+    <figure><img src="/img/filtering.webp" width="1200" height="829" loading="lazy"
+         alt="Every feature in a peak table at its m/z and retention time, coloured by the filter that removed it"></figure>
+  </section>
+  <section>
+    <div>
+      <h2>Statistics and plots</h2>
+      <p>Fold change and t-tests between two groups with Benjamini-Hochberg FDR,
+         volcano plots, PCA, PLS-DA and NMDS, clustered heatmaps, dendrograms, UpSet
+         plots of the features groups share, and m/z, retention time and mass defect
+         plots.</p>
+      <p>A feature selected on one plot is selected on every plot and in the feature
+         table.</p>
+    </div>
+    <figure><img src="/img/plots.webp" width="1200" height="750" loading="lazy"
+         alt="Volcano plot of two treatment groups with one feature selected and its abundance by group"></figure>
+  </section>
+  <section>
+    <div>
+      <h2>Annotation</h2>
+      <p>Matches features by mass against COCONUT and the Natural Products Atlas,
+         with source organisms, and searches MS2 spectra against MS/MS reference
+         libraries.</p>
+      <p>Database matches can be filtered by name, taxon, substructure and compound
+         class, and the plots can show only the matching features.</p>
+    </div>
+    <figure><img src="/img/annotation.webp" width="1200" height="750" loading="lazy"
+         alt="Feature table with one feature selected and its compound database matches"></figure>
+  </section>
+  <section>
+    <div>
+      <h2>Inputs and outputs</h2>
+      <p>Reads peak tables from Progenesis QI, MZmine, MS-DIAL and Bruker Metaboscape,
+         and builds the sample list and metadata from injection names.</p>
+      <p>Exports the filtered peak table, group statistics, plots as SVG or PNG, and a
+         matched peak table and MS2 file for GNPS2 molecular networking.</p>
+    </div>
+    <figure><img src="/img/inputs.webp" width="1200" height="842" loading="lazy"
+         alt="Sample sheet editor building sample codes and biological groups from injection names"></figure>
+  </section>
+</div>
 
 <dialog id="credits">
   <!-- The ORCID iD icon, as ORCID provides it (green colourway). -->

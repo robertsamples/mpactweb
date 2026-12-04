@@ -1,3 +1,7 @@
+---
+description: "Moving from the MPACT desktop app to the web app, and opening desktop .mpct session files in the browser."
+---
+
 # Coming from the desktop app
 
 The web version runs the same analysis pipeline as the MPACT desktop

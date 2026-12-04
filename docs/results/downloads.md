@@ -1,3 +1,7 @@
+---
+description: "Files an MPACT analysis writes. Filtered peak tables, group averages and statistics, per-feature data, the session file, and GNPS2 molecular networking inputs."
+---
+
 # Downloads
 
 Every file the analysis produced. Click a file name to download it, or

@@ -1,3 +1,7 @@
+---
+description: "Exporting peak tables from Progenesis QI, MZmine, MS-DIAL and Metaboscape for MPACT, and writing the sample list and metadata files."
+---
+
 # Input files
 
 An analysis needs three files, plus one optional one:

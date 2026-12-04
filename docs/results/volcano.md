@@ -1,3 +1,7 @@
+---
+description: "Volcano plot of log2 fold change against FDR-corrected q-values, and how MPACT computes fold change and t-tests from technical and biological replicates."
+---
+
 # Volcano
 
 log2 fold change (x) against −log10 of the FDR-corrected q value (y) for the

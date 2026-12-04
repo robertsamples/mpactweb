@@ -1,3 +1,7 @@
+---
+description: "Selecting features across MPACT's plots and table, flags, plotting only the table's rows, and saving plots as SVG or PNG."
+---
+
 # Working with results
 
 Every result tab shares the same selection, the same details panel and the same

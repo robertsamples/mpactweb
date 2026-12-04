@@ -1,3 +1,7 @@
+---
+description: "Documentation for MPACT, free web software that filters and explores untargeted LC-MS metabolomics data from Progenesis QI, MZmine, MS-DIAL and Metaboscape."
+---
+
 # MPACT
 
 MPACT (Metabolomics Peak Analysis Computational Tool) filters and explores

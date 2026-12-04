@@ -1,3 +1,7 @@
+---
+description: "Data quality in MPACT. Features removed by each filter, the CV plot of reproducibility across technical replicates, and the quality scores."
+---
+
 # Data Review
 
 An overview of data quality and of what the filters removed. It has four

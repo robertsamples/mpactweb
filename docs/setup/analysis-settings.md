@@ -1,3 +1,7 @@
+---
+description: "Choosing the two groups MPACT compares, sample normalization by probabilistic quotient or total signal, and Plot Feature Sets."
+---
+
 # Analysis Settings
 
 <figure markdown="span">

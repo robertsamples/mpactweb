@@ -1,3 +1,7 @@
+---
+description: "Clustered, row-scaled heatmap of untargeted metabolomics features across injections, samples or biological groups."
+---
+
 # Heatmap
 
 Every filtered feature (rows) in every injection, sample or group (columns).

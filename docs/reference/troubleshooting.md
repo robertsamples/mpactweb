@@ -1,3 +1,7 @@
+---
+description: "Fixes for common MPACT problems with sample lists and metadata, unrecognized peak tables, missing MS2 spectra, few features passing filters, and sign-in."
+---
+
 # Troubleshooting
 
 ## Input files

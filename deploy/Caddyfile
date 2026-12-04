@@ -34,6 +34,8 @@
 		X-Frame-Options "DENY"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "same-origin"
+		# A private workspace behind a sign-in: keep it out of search results.
+		X-Robots-Tag "noindex"
 		-Server
 	}
 

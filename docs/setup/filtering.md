@@ -1,3 +1,7 @@
+---
+description: "Filters for untargeted LC-MS peak tables. Mispicked peaks and isotopes, solvent blanks, CV across replicates, in-source fragments, adducts and mass defect."
+---
+
 # Filtering Settings
 
 MPACT removes unwanted features before computing statistics. Each filter can

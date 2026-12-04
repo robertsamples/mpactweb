@@ -1,3 +1,7 @@
+---
+description: "Hierarchical clustering of LC-MS injections or samples with purity colouring and bootstrap support, to check technical replicates and choose a CV threshold."
+---
+
 # Dendrogram
 
 Hierarchical clustering (Ward's method) of the injections or samples. If the

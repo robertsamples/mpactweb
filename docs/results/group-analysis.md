@@ -1,3 +1,7 @@
+---
+description: "UpSet plots of the features biological groups share, and Spearman, Jaccard and Bray-Curtis sample correlation matrices."
+---
+
 # Group Analysis
 
 How the biological groups overlap and how similar they are. Two views:

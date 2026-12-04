@@ -1,3 +1,7 @@
+---
+description: "Ways to run MPACT. The hosted web app at app.mpactms.org, your own server for a lab or class, or the discontinued Windows desktop app."
+---
+
 # Installation
 
 ## Web app
