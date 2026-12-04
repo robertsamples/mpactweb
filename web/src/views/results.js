@@ -322,7 +322,7 @@ function plotPanel(spec) {
   }
 
   buildToolbar();
-  message(surface, 'Loading…');
+  message(surface, 'Loading…', 'loading');
 
   const resize = () => {
     if (!surface._plotly || typeof window.Plotly === 'undefined') return;

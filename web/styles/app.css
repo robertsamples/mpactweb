@@ -487,6 +487,14 @@ select option { background: #1c1c1c; color: var(--text); }
   color: #555; text-align: center; padding: 20px;
 }
 .plot-surface .placeholder.error { color: #8c2f2f; }
+.plot-surface .placeholder.with-scene { flex-direction: column; gap: 10px; }
+
+/* Empty-state dinosaur (emptyscene.js): pixel art scaled with hard edges,
+   shrinking to fit a small plot. */
+.empty-scene {
+  display: block; image-rendering: pixelated;
+  max-width: 100%; height: auto; object-fit: contain;
+}
 
 .plot-legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 2px 0; }
 .plot-legend .item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
@@ -1232,6 +1240,7 @@ table.features thead input.sel-only {
 table.features tbody tr.empty-row td {
   text-align: center; color: var(--muted); padding: 18px 10px; white-space: normal;
 }
+table.features tbody tr.empty-row .empty-scene { margin: 40px auto 10px; }
 table.features tbody tr.empty-row:hover { background: none; }
 
 /* Holds the rail's height while a new feature's sections load (see

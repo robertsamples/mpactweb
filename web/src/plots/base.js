@@ -6,6 +6,8 @@
  * the light plot ground matches the desktop's canvas colour so plots look the
  * same lifted out of either app. */
 
+import { emptyScene } from '../emptyscene.js';
+
 // The desktop draws a transparent figure (facecolor alpha 0) over a Qt page
 // whose background is rgba(225,225,225) -- so this exact grey *is* the plot
 // background there, and matching it is what makes the plot region read as
@@ -100,7 +102,14 @@ export function message(surface, text, kind = '') {
   surface.innerHTML = '';
   const node = document.createElement('div');
   node.className = `placeholder ${kind}`;
-  node.textContent = text;
+  // An empty or failed plot gets the run's dinosaur picture above its text;
+  // a plot still loading, and the details panel's small plots, do not.
+  if (kind !== 'loading' && !surface.closest('.details-rail')) {
+    node.classList.add('with-scene');
+    node.append(emptyScene('light'));
+  }
+  node.append(document.createElement('div'));
+  node.lastChild.textContent = text;
   surface.append(node);
   surface._plotly = false;
 }

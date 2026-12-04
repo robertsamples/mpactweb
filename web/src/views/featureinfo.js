@@ -42,6 +42,7 @@ import { exportFeatures, exportSelected } from '../export.js';
 import { flagControls, flags, showFlagsToggle, toggleFlag } from '../flags.js';
 import { selection, store } from '../state.js';
 import { clear, debounce, el, num, settle, toast } from '../util.js';
+import { emptyScene } from '../emptyscene.js';
 import { confirmDynamicFdr } from './fdrwarning.js';
 import { showSearchSettings } from './searchsettings.js';
 import { openSketcher } from './sketcher.js';
@@ -567,7 +568,8 @@ export function buildFeatureInfoView() {
         : localActive() ? 'No listed feature passes the Sel and Flag filters.'
                         : 'No features match the filters.';
       body.append(el('tr', { class: 'empty-row' },
-                     [el('td', { colSpan: table.columns.length + LEAD_COLUMNS, text: why })]));
+                     [el('td', { colSpan: table.columns.length + LEAD_COLUMNS },
+                         [emptyScene('dark'), el('div', { text: why })])]));
       return;
     }
     topSpacer.style.height = `${first * ROW_HEIGHT}px`;
