@@ -39,6 +39,35 @@ def test_demo_is_bundled(client):
     assert default['groups'], 'demo description lists no biological groups'
 
 
+def test_pty087i2_comes_set_up_for_the_cerium_comparison(client):
+    """250 µM over 0 µM cerium with the session file's Plot Feature Sets,
+    not the desktop's guess (first group over last, which made the media
+    control the control group)."""
+    datasets = {d['id']: d for d in client.get('/api/files/demo').json()['datasets']}
+    entry = datasets['pty087i2']
+    preset = entry['preset']
+    settings = preset['settings']
+    assert (settings['expgrp'], settings['ctrgrp']) == ('250um_Ce', '0um_Ce')
+    assert settings['blnkfltr'] and settings['blnkgrp'] == 'Blanks'
+    assert [g['name'] for g in preset['groupsets']] == ['Both', '250 uM Ce only', '0 uM Ce only']
+    groups = set(entry['groups'])
+    for groupset in preset['groupsets']:
+        # Every group in exactly one bucket, and the background left out.
+        buckets = groupset['src'] + groupset['incl'] + groupset['excl']
+        assert sorted(buckets) == sorted(groups), groupset['name']
+        assert {'Blanks', 'Media'} <= set(groupset['excl'])
+
+
+def test_the_pty087i2_sample_list_covers_only_its_injections(client):
+    records = client.post('/api/files/demo', json={'id': 'pty087i2'}).json()
+    by_kind = {record['kind']: record for record in records}
+    table = client.get(f"/api/files/{by_kind['samplelist']['id']}/table").json()
+    names = client.get(f"/api/files/{by_kind['peaktable']['id']}/injections").json()['names']
+    rows = table['rows']
+    column = table['columns'].index('Injection')
+    assert sorted(row[column] for row in rows) == sorted(names)
+
+
 CHM350 = ('AS', 'CP', 'JM', 'MJS', 'ML', 'PK', 'SAS')
 
 

@@ -4,7 +4,9 @@ PTY087I2: a *Streptomyces* elicitor study -- a solvent blank, a media
 control, and two cerium-treated conditions, in technical triplicate. It is
 the dataset MPACT's own documentation and tests use, and it comes with its
 sample list and metadata, so a first-time visitor can run a real analysis
-(real filters, real group separation, real volcano) straight away.
+(real filters, real group separation, real volcano) straight away. Loading
+it also sets up the cerium comparison and its Plot Feature Sets, taken from
+the dataset's session file.
 
 CHM350: the course's MS-DIAL alignments, one per student: the peak table,
 its MS/MS spectra, and the sample list and metadata that File Selection >
@@ -89,6 +91,27 @@ class Dataset:
         }
 
 
+def pty087i2_preset(groups):
+    """The cerium comparison, as the dataset's own session file sets it up.
+
+    250 µM cerium against 0 µM, Blanks as the blank group, and three Plot
+    Feature Sets: features in both cerium groups, and those found in only one
+    of them. Every set leaves out the solvent blank and the media control.
+    """
+    return {
+        'settings': {'blnkfltr': True, 'blnkgrp': 'Blanks',
+                     'expgrp': '250um_Ce', 'ctrgrp': '0um_Ce'},
+        'groupsets': [
+            {'name': 'Both', 'colour': BLACK,
+             'src': [], 'incl': ['0um_Ce', '250um_Ce'], 'excl': ['Blanks', 'Media']},
+            {'name': '250 uM Ce only', 'colour': '#b31e1e',
+             'src': ['250um_Ce'], 'incl': [], 'excl': ['Blanks', '0um_Ce', 'Media']},
+            {'name': '0 uM Ce only', 'colour': '#1100ff',
+             'src': [], 'incl': ['0um_Ce'], 'excl': ['Blanks', '250um_Ce', 'Media']},
+        ],
+    }
+
+
 PTY087I2 = Dataset(
     id='pty087i2',
     name='PTY087I2',
@@ -104,7 +127,8 @@ PTY087I2 = Dataset(
              'solvent blank, media control, 0 µM and 250 µM cerium. ~4,950 '
              'features across 30 injections, with an MS2 fragment database.'),
     groups=('Blanks', '0um_Ce', '250um_Ce', 'Media'),
-    suggested={'blank': 'Blanks', 'experimental': '0um_Ce', 'control': '250um_Ce'},
+    suggested={'blank': 'Blanks', 'experimental': '250um_Ce', 'control': '0um_Ce'},
+    preset=pty087i2_preset,
 )
 
 
