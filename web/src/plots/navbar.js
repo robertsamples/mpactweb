@@ -117,6 +117,16 @@ export function createNavbar(surface, { onClearSelection, isSelectionActive, onR
     syncEnabled();
   }
 
+  /** Rewrite the current view in place: fitting the key can raise the y axis
+   *  of the view just drawn or reset, and that is still the same view. */
+  function amend() {
+    const state = snapshot(surface);
+    if (!state) return;
+    if (cursor < 0) { push(); return; }
+    history[cursor] = state;
+    syncEnabled();
+  }
+
   function restore(index) {
     const state = history[index];
     if (!state) return;
@@ -150,7 +160,8 @@ export function createNavbar(surface, { onClearSelection, isSelectionActive, onR
       return;
     }
     // Back to the ranges the plot was drawn with (the volcano's y axis
-    // starts at 0, for one); autorange only where the plot left it on.
+    // starts at 0, for one, and its top may be raised to clear the key);
+    // autorange only where the plot left it on.
     const view = gd._homeView || {};
     const update = {};
     for (const key of Object.keys(gd._fullLayout || {})) {
@@ -265,6 +276,64 @@ export function createNavbar(surface, { onClearSelection, isSelectionActive, onR
     formatSelect.disabled = !gd;
   }
 
+  // --- Plotly events --------------------------------------------------------
+
+  function onRelayout() {
+    if (applying) return;
+    // The key being fitted (plots/base.js) is not a view of its own.
+    if (surface._legendBusy) amend();
+    else push();
+  }
+
+  function onSelected(event) {
+    // On a feature plot a box or lasso *is* a selection: the features
+    // inside it become the app's selection (and so show in the table,
+    // the rail and every other plot). Plotly's own region styling, which
+    // dims everything outside it until cleared, is then taken back off
+    // -- the selection markers say the same thing without hiding the
+    // rest of the data.
+    const ids = onRegion && event && Array.isArray(event.points)
+      ? [...new Set(event.points
+        .filter((point) => point.data && point.data.name !== 'selection'
+                           && point.data.name !== 'flags'
+                           && typeof point.customdata === 'string')
+        .map((point) => point.customdata))]
+      : null;
+    if (ids) {
+      hasRegion = false;
+      // An empty region changes nothing. Taking Plotly's styling off
+      // (below) itself reports an empty region, and treating that as
+      // "select nothing" cleared the selection the lasso had just made;
+      // a drag across blank space should not throw a selection away
+      // either. Clear and Escape are how a selection is dropped.
+      if (ids.length && !releasing) {
+        onRegion(ids, modifiers.shift || modifiers.ctrl);
+        releasing = true;
+        setTimeout(() => {
+          try {
+            if (plot()) {
+              Plotly.restyle(surface, { selectedpoints: [null] });
+              Plotly.relayout(surface, { selections: [] });
+            }
+          } catch { /* a trace type with no selection support */ }
+          setTimeout(() => { releasing = false; }, 0);
+        }, 0);
+      }
+    } else {
+      hasRegion = true;
+    }
+    syncEnabled();
+  }
+
+  function onDeselect() { hasRegion = false; syncEnabled(); }
+
+  const listeners = [
+    ['plotly_relayout', onRelayout],
+    ['plotly_selected', onSelected],
+    ['plotly_deselect', onDeselect],
+    ['plotly_doubleclick', onDeselect],
+  ];
+
   function sync() {
     const gd = plot();
     if (gd) {
@@ -274,52 +343,12 @@ export function createNavbar(surface, { onClearSelection, isSelectionActive, onR
       if (!formatSelect.value) formatSelect.value = fallback;
 
       // Plotly's event bus is rebuilt by purge(), so rebind on every draw.
-      surface.removeAllListeners?.('plotly_relayout');
-      surface.removeAllListeners?.('plotly_selected');
-      surface.removeAllListeners?.('plotly_deselect');
-      surface.removeAllListeners?.('plotly_doubleclick');
-      surface.on('plotly_relayout', () => { if (!applying) push(); });
-      surface.on('plotly_selected', (event) => {
-        // On a feature plot a box or lasso *is* a selection: the features
-        // inside it become the app's selection (and so show in the table,
-        // the rail and every other plot). Plotly's own region styling, which
-        // dims everything outside it until cleared, is then taken back off
-        // -- the selection markers say the same thing without hiding the
-        // rest of the data.
-        const ids = onRegion && event && Array.isArray(event.points)
-          ? [...new Set(event.points
-            .filter((point) => point.data && point.data.name !== 'selection'
-                               && point.data.name !== 'flags'
-                               && typeof point.customdata === 'string')
-            .map((point) => point.customdata))]
-          : null;
-        if (ids) {
-          hasRegion = false;
-          // An empty region changes nothing. Taking Plotly's styling off
-          // (below) itself reports an empty region, and treating that as
-          // "select nothing" cleared the selection the lasso had just made;
-          // a drag across blank space should not throw a selection away
-          // either. Clear and Escape are how a selection is dropped.
-          if (ids.length && !releasing) {
-            onRegion(ids, modifiers.shift || modifiers.ctrl);
-            releasing = true;
-            setTimeout(() => {
-              try {
-                if (plot()) {
-                  Plotly.restyle(surface, { selectedpoints: [null] });
-                  Plotly.relayout(surface, { selections: [] });
-                }
-              } catch { /* a trace type with no selection support */ }
-              setTimeout(() => { releasing = false; }, 0);
-            }, 0);
-          }
-        } else {
-          hasRegion = true;
-        }
-        syncEnabled();
-      });
-      surface.on('plotly_deselect', () => { hasRegion = false; syncEnabled(); });
-      surface.on('plotly_doubleclick', () => { hasRegion = false; syncEnabled(); });
+      // Only this bar's own listeners are taken off first, so the plot keeps
+      // its own, such as the one that fits the key after a change of view.
+      for (const [name, handler] of listeners) {
+        surface.removeListener?.(name, handler);
+        surface.on(name, handler);
+      }
       if (cursor < 0) push();
     } else {
       history = [];

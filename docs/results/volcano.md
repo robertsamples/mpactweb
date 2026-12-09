@@ -26,6 +26,10 @@ The line under the plot names the comparison and counts the features in each
 class. With [Dynamic FDR](feature-info.md#dynamic-fdr) on in Feature Info, the
 y axis uses the dynamic q-values of the listed features.
 
+The key goes where it covers the fewest points. If every place would cover
+some, the top of the y axis is raised so the key sits above them. Reset view
+returns to this raised view.
+
 Features detected in only one of the two groups have no finite fold change.
 They are given a fold change of 100 (or 0.01) and line up in columns at the
 left and right edges.

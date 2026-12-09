@@ -117,16 +117,20 @@ export function volcano(surface, payload, context, options = {}) {
   // floating the data above a negative stub of axis.
   const yRange = originRange(allY, 0.1) || [0, 1];
 
-  const line = (x0, y0, x1, y1) => ({
-    type: 'line', x0, y0, x1, y1,
+  // The threshold lines run the full height and width of the axes, as
+  // matplotlib's axvline / axhline do, so they still reach the top when the
+  // y axis is raised to clear the key.
+  const line = (position) => ({
+    type: 'line', ...position,
     line: { color: 'dimgrey', width: 1, dash: 'dot' }, layer: 'below',
   });
   const shapes = [];
   if (Number.isFinite(fcCut)) {
-    shapes.push(line(-fcCut, yRange[0], -fcCut, yRange[1]));
-    shapes.push(line(fcCut, yRange[0], fcCut, yRange[1]));
+    for (const x of [-fcCut, fcCut]) shapes.push(line({ x0: x, x1: x, yref: 'paper', y0: 0, y1: 1 }));
   }
-  if (Number.isFinite(pqCut)) shapes.push(line(xRange[0], pqCut, xRange[1], pqCut));
+  if (Number.isFinite(pqCut)) {
+    shapes.push(line({ xref: 'paper', x0: 0, x1: 1, y0: pqCut, y1: pqCut }));
+  }
 
   // The thresholds are part of the signature: moving one re-classifies every
   // point, which is a real redraw, while moving the selection is not.
@@ -140,6 +144,10 @@ export function volcano(surface, payload, context, options = {}) {
       shapes,
     }),
     config: imageFormat('volcano'),
+    // The most significant features sit in the top corners, right where
+    // the key goes. When no place for it is clear, the y axis is raised to
+    // make room above them.
+    legendRoom: 'top',
   }), points, { flags: flagged });
 
   if (fresh) onSelect(surface, (pt) => pt.customdata, context.onSelectFeature);

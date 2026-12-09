@@ -80,10 +80,9 @@ export function cvplot(surface, payload, context, options = {}) {
   }
 
   const marks = missingPeakMarks(payload, payload.x_range[1]);
+  // Both curves climb into the top-right corner; the key's placement
+  // (base.js) finds the free corner, as matplotlib's loc='best' does.
   draw(surface, traces, baseLayout({
-    // Both curves climb into the top-right corner, so matplotlib's loc='best'
-    // drops the key at the bottom right here. Plotly has no 'best'.
-    legend: { ...baseLayout().legend, y: 0.03, yanchor: 'bottom' },
     margin: { ...baseLayout().margin, t: 30 },
     xaxis: { ...baseLayout().xaxis, title: axisTitle(payload.x_label), range: payload.x_range },
     yaxis: { ...baseLayout().yaxis, title: axisTitle(payload.y_label), range: payload.y_range },
